@@ -1,0 +1,4 @@
+flask>=3.0
+roslibpy>=1.7
+# optional, only with AVR_LOCAL_HW=1 on a Raspberry Pi:
+#   gpiozero, lgpio, rpi_ws281x, adafruit-circuitpython-neopixel

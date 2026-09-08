@@ -1,0 +1,72 @@
+<!doctype html><title>AVR Dashboard</title>
+<style>
+ body{font:14px system-ui;margin:0;background:#fafafa;color:#111}
+ h2{background:#0094CE;color:#fff;margin:0;padding:8px 12px;font-size:15px}
+ .group{border:1px solid #ddd;background:#fff;margin:10px;padding:10px;border-radius:4px}
+ button{padding:6px 12px;margin:3px;border:0;border-radius:3px;background:#0094CE;color:#fff;cursor:pointer}
+ button.off{background:#333}
+ label{display:inline-block;margin:4px 8px 4px 0}
+ .val{font-weight:bold}
+ #cam{max-width:640px;transform:scaleX(-1)}
+ .led{display:inline-block;width:14px;height:14px;border-radius:50%;background:#888;vertical-align:middle}
+ table.map td input{width:34px;text-align:center}
+</style>
+<h2>LED Demo</h2>
+<div class=group>
+ <button onclick="act('led_demo_purple')">Purple LED</button>
+ <button onclick="act('led_demo_teal')">Teal LED</button>
+ <button class=off onclick="act('led_demo_off')">LED Off</button>
+</div>
+
+<h2>Manual LED</h2>
+<div class=group>
+ <label><input type=checkbox onchange="act('flash_red',this.checked)"> Toggle Flash Red (Cop Car | Dog)</label><br>
+ <label><input type=checkbox onchange="act('flash_green',this.checked)"> Toggle Flash Green (Motorbike | Bird)</label><br>
+ <label><input type=checkbox onchange="act('flash_blue',this.checked)"> Toggle Flash Blue (Truck | Cat)</label><br>
+ <label><input type=checkbox onchange="act('flash_magenta',this.checked)"> Toggle AURA FARMING</label><br>
+ <label>LED Flash Period (ms)
+   <input type=range min=1 max=2000 step=20 value=100
+          oninput="p.textContent=this.value" onchange="act('flash_period',+this.value)"></label>
+ <span class=val id=p>100</span><br>
+ Current Manual Color Selected: <span class=val id=flash_current_color>red</span><br>
+ <button class=off onclick="act('flash_master_off')">Turn off LEDs</button>
+</div>
+
+<h2>Camera / April Tag / Servo</h2>
+<div class=group>
+ <label><input type=checkbox onchange="act('apriltag_enable',this.checked)"> Enable April Tag Scanning</label><br>
+ April Tag Detected: <span class=val id=apriltag_status>-</span><br>
+ <button onclick="act('servo_extend')">Servo Extend</button>
+ <button onclick="act('servo_retract')">Servo Retract</button>
+ <span>Servo Extension <span class=led id=servo_extended></span></span><br>
+ <img id=cam alt="camera feed">
+</div>
+
+<h2>Telemetry</h2>
+<div class=group>
+ <span id=battery hidden>Voltage (V): <span class=val id=battery_voltage>-</span> &nbsp;
+   Flight Time Remaining: <span class=val id=battery_flight_time>-</span><br></span>
+ <h3 style="text-align:center">MAP</h3>
+ <p style="text-align:center">Enter r, g, or b</p>
+ <table class=map><tbody></tbody></table>
+ <button onclick="clearMap()">CLEAR</button>
+</div>
+
+<script>
+function act(a,v){fetch('/action',{method:'POST',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify({action:a,value:v===undefined?null:v})});}
+const es=new EventSource('/events');
+es.onmessage=e=>{const m=JSON.parse(e.data);
+ if(m.topic==='camera_frame'){document.getElementById('cam').src=m.value;return;}
+ if(m.topic==='servo_extended'){document.getElementById('servo_extended').style.background=m.value?'#008000':'#ff0000';return;}
+ if(m.topic==='flash_period'){document.getElementById('p').textContent=m.value;return;}
+ if(m.topic==='battery_voltage'||m.topic==='battery_flight_time'){document.getElementById('battery').hidden=false;}
+ const el=document.getElementById(m.topic); if(el) el.textContent=m.value;};
+// build the 6x7 map grid from RUDIMENTARY MAP
+const tb=document.querySelector('table.map tbody');
+for(let r=0;r<6;r++){const tr=document.createElement('tr');
+ for(let c=0;c<7;c++){const td=document.createElement('td');const i=document.createElement('input');
+  i.oninput=()=>{const v=i.value.toLowerCase();i.style.background={r:'red',g:'green',b:'blue'}[v]||'';};
+  td.appendChild(i);tr.appendChild(td);}tb.appendChild(tr);}
+function clearMap(){document.querySelectorAll('table.map input').forEach(i=>{i.value='';i.style.background='';});}
+</script>

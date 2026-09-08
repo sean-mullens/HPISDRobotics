@@ -1,0 +1,6411 @@
+[
+    {
+        "id": "d94edfc7200152be",
+        "type": "tab",
+        "label": "PX4 Telemetry",
+        "disabled": true,
+        "info": "",
+        "env": []
+    },
+    {
+        "id": "a691db1a9e113a84",
+        "type": "tab",
+        "label": "PX4 Arm, Takeoff, and Land",
+        "disabled": true,
+        "info": "",
+        "env": []
+    },
+    {
+        "id": "e768c19cc0da9678",
+        "type": "tab",
+        "label": "PX4 Raw Offboard Demo",
+        "disabled": true,
+        "info": "",
+        "env": []
+    },
+    {
+        "id": "6fe657fb81fc95dd",
+        "type": "tab",
+        "label": "AVR 2024 Mission 1",
+        "disabled": true,
+        "info": "",
+        "env": []
+    },
+    {
+        "id": "8c0ec1ac3b0c99c6",
+        "type": "tab",
+        "label": "Laser Demo",
+        "disabled": true,
+        "info": "",
+        "env": []
+    },
+    {
+        "id": "9b8e252e10f5581f",
+        "type": "tab",
+        "label": "April Tag/YOLO Scanner",
+        "disabled": false,
+        "info": "",
+        "env": []
+    },
+    {
+        "id": "4b287ca4272a90f1",
+        "type": "tab",
+        "label": "Flash LED Controller",
+        "disabled": false,
+        "info": "",
+        "env": []
+    },
+    {
+        "id": "0cab67f0eec0dc78",
+        "type": "tab",
+        "label": "Telemetry UI",
+        "disabled": false,
+        "info": "",
+        "env": []
+    },
+    {
+        "id": "4c0c888efe474781",
+        "type": "tab",
+        "label": "Laser",
+        "disabled": false,
+        "info": "",
+        "env": []
+    },
+    {
+        "id": "27129f80a96ce509",
+        "type": "ros2-websocket-server",
+        "url": "ws://192.168.4.1:9090"
+    },
+    {
+        "id": "5788a4cce510d440",
+        "type": "ui_base",
+        "theme": {
+            "name": "theme-light",
+            "lightTheme": {
+                "default": "#0094CE",
+                "baseColor": "#0094CE",
+                "baseFont": "-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,Oxygen-Sans,Ubuntu,Cantarell,Helvetica Neue,sans-serif",
+                "edited": true,
+                "reset": false
+            },
+            "darkTheme": {
+                "default": "#097479",
+                "baseColor": "#097479",
+                "baseFont": "-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,Oxygen-Sans,Ubuntu,Cantarell,Helvetica Neue,sans-serif",
+                "edited": false
+            },
+            "customTheme": {
+                "name": "Untitled Theme 1",
+                "default": "#4B7930",
+                "baseColor": "#4B7930",
+                "baseFont": "-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,Oxygen-Sans,Ubuntu,Cantarell,Helvetica Neue,sans-serif"
+            },
+            "themeState": {
+                "base-color": {
+                    "default": "#0094CE",
+                    "value": "#0094CE",
+                    "edited": false
+                },
+                "page-titlebar-backgroundColor": {
+                    "value": "#0094CE",
+                    "edited": false
+                },
+                "page-backgroundColor": {
+                    "value": "#fafafa",
+                    "edited": false
+                },
+                "page-sidebar-backgroundColor": {
+                    "value": "#ffffff",
+                    "edited": false
+                },
+                "group-textColor": {
+                    "value": "#1bbfff",
+                    "edited": false
+                },
+                "group-borderColor": {
+                    "value": "#ffffff",
+                    "edited": false
+                },
+                "group-backgroundColor": {
+                    "value": "#ffffff",
+                    "edited": false
+                },
+                "widget-textColor": {
+                    "value": "#111111",
+                    "edited": false
+                },
+                "widget-backgroundColor": {
+                    "value": "#0094ce",
+                    "edited": false
+                },
+                "widget-borderColor": {
+                    "value": "#ffffff",
+                    "edited": false
+                },
+                "base-font": {
+                    "value": "-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,Oxygen-Sans,Ubuntu,Cantarell,Helvetica Neue,sans-serif"
+                }
+            },
+            "angularTheme": {
+                "primary": "indigo",
+                "accents": "blue",
+                "warn": "red",
+                "background": "grey",
+                "palette": "light"
+            }
+        },
+        "site": {
+            "name": "Node-RED Dashboard",
+            "hideToolbar": "false",
+            "allowSwipe": "false",
+            "lockMenu": "false",
+            "allowTempTheme": "true",
+            "dateFormat": "DD/MM/YYYY",
+            "sizes": {
+                "sx": 48,
+                "sy": 48,
+                "gx": 6,
+                "gy": 6,
+                "cx": 6,
+                "cy": 6,
+                "px": 0,
+                "py": 0
+            }
+        }
+    },
+    {
+        "id": "2ee38794734c2d27",
+        "type": "ui_tab",
+        "name": "AVR Mission 1",
+        "icon": "dashboard",
+        "order": 2,
+        "disabled": false,
+        "hidden": false
+    },
+    {
+        "id": "4166ed8cf4b1e7d4",
+        "type": "ui_group",
+        "name": "Main",
+        "tab": "2ee38794734c2d27",
+        "order": 1,
+        "disp": true,
+        "width": 12,
+        "collapse": false,
+        "className": ""
+    },
+    {
+        "id": "02a0349dc0753d7c",
+        "type": "ui_tab",
+        "name": "PX4 Raw Offboard",
+        "icon": "Tab 1",
+        "order": 3,
+        "disabled": false,
+        "hidden": false
+    },
+    {
+        "id": "5e97842196ee06b6",
+        "type": "ui_group",
+        "name": "Main",
+        "tab": "02a0349dc0753d7c",
+        "order": 1,
+        "disp": true,
+        "width": "10",
+        "collapse": false,
+        "className": ""
+    },
+    {
+        "id": "7d60b4a56db9b8f8",
+        "type": "ui_tab",
+        "name": "PX4 Telemetry",
+        "icon": "dashboard",
+        "order": 1,
+        "disabled": false,
+        "hidden": false
+    },
+    {
+        "id": "c38375f8835ceadf",
+        "type": "ui_group",
+        "name": "Main",
+        "tab": "7d60b4a56db9b8f8",
+        "order": 1,
+        "disp": true,
+        "width": 6,
+        "collapse": false,
+        "className": ""
+    },
+    {
+        "id": "6a7e8942e68a5c2e",
+        "type": "ui_tab",
+        "name": "Compute Kit",
+        "icon": "dashboard",
+        "order": 4,
+        "disabled": false,
+        "hidden": false
+    },
+    {
+        "id": "c6e2654e4bd7b809",
+        "type": "ui_group",
+        "name": "Main",
+        "tab": "6a7e8942e68a5c2e",
+        "order": 1,
+        "disp": true,
+        "width": 6,
+        "collapse": false,
+        "className": ""
+    },
+    {
+        "id": "a7544117a7dc1302",
+        "type": "ros2-websocket-server",
+        "url": "ws://192.168.4.1:9090"
+    },
+    {
+        "id": "c1bb15a0879bc7e6",
+        "type": "ui_tab",
+        "name": "Home",
+        "icon": "Tab 1",
+        "disabled": false,
+        "hidden": false
+    },
+    {
+        "id": "bccd15fecd423c5d",
+        "type": "ui_group",
+        "name": "Telemetry/Utilities",
+        "tab": "c1bb15a0879bc7e6",
+        "order": 3,
+        "disp": true,
+        "width": "6",
+        "collapse": true,
+        "className": ""
+    },
+    {
+        "id": "f2794f5d5cd6224f",
+        "type": "ui_group",
+        "name": "Imaging",
+        "tab": "c1bb15a0879bc7e6",
+        "order": 2,
+        "disp": true,
+        "width": "7",
+        "collapse": true,
+        "className": ""
+    },
+    {
+        "id": "c45719da597860cb",
+        "type": "ros2-websocket-server",
+        "url": "ws://192.168.4.1:9090"
+    },
+    {
+        "id": "ab10375bbce85c3d",
+        "type": "ui_group",
+        "name": "Manual LED",
+        "tab": "c1bb15a0879bc7e6",
+        "order": 1,
+        "disp": true,
+        "width": "8",
+        "collapse": true,
+        "className": ""
+    },
+    {
+        "id": "95bad6327de6acb3",
+        "type": "ros2-websocket-server",
+        "url": "ws://192.168.4.1:9090"
+    },
+    {
+        "id": "646031f8e61fb6c1",
+        "type": "ui_tab",
+        "name": "Home",
+        "icon": "Tab 1",
+        "order": 1,
+        "disabled": false,
+        "hidden": false
+    },
+    {
+        "id": "9baa1da6b0d8b78e",
+        "type": "ui_group",
+        "name": "Camera/April Tag/Servo",
+        "tab": "646031f8e61fb6c1",
+        "order": 2,
+        "disp": true,
+        "width": "16",
+        "collapse": true,
+        "className": ""
+    },
+    {
+        "id": "20e24e9a9250368a",
+        "type": "ros2-subscribe",
+        "z": "d94edfc7200152be",
+        "server": "27129f80a96ce509",
+        "topicname": "/fmu/out/vehicle_odometry",
+        "messagetype": "",
+        "x": 250,
+        "y": 220,
+        "wires": [
+            [
+                "48d2fb203d115b77"
+            ]
+        ]
+    },
+    {
+        "id": "6c40e4ee73b6af52",
+        "type": "ui_text",
+        "z": "d94edfc7200152be",
+        "group": "c38375f8835ceadf",
+        "order": 2,
+        "width": 0,
+        "height": 0,
+        "name": "",
+        "label": "x position:",
+        "format": "{{msg.payload.position[0]}}",
+        "layout": "row-spread",
+        "className": "",
+        "style": false,
+        "font": "",
+        "fontSize": 16,
+        "color": "#000000",
+        "x": 750,
+        "y": 160,
+        "wires": []
+    },
+    {
+        "id": "e0ce675c6e15fafb",
+        "type": "debug",
+        "z": "d94edfc7200152be",
+        "name": "print odometry",
+        "active": false,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "payload",
+        "targetType": "msg",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 760,
+        "y": 100,
+        "wires": []
+    },
+    {
+        "id": "988563c0b019fbe9",
+        "type": "ros2-subscribe",
+        "z": "d94edfc7200152be",
+        "server": "27129f80a96ce509",
+        "topicname": "/fmu/out/sensor_combined",
+        "messagetype": "",
+        "x": 250,
+        "y": 700,
+        "wires": [
+            [
+                "df4954c0e0477871"
+            ]
+        ]
+    },
+    {
+        "id": "2a4377c1ab9d4cb0",
+        "type": "debug",
+        "z": "d94edfc7200152be",
+        "name": "print sensor into",
+        "active": false,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "payload",
+        "targetType": "msg",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 760,
+        "y": 700,
+        "wires": []
+    },
+    {
+        "id": "48d2fb203d115b77",
+        "type": "delay",
+        "z": "d94edfc7200152be",
+        "name": "",
+        "pauseType": "rate",
+        "timeout": "5",
+        "timeoutUnits": "seconds",
+        "rate": "1",
+        "nbRateUnits": "1",
+        "rateUnits": "second",
+        "randomFirst": "1",
+        "randomLast": "5",
+        "randomUnits": "seconds",
+        "drop": true,
+        "allowrate": false,
+        "outputs": 1,
+        "x": 510,
+        "y": 220,
+        "wires": [
+            [
+                "e0ce675c6e15fafb",
+                "6c40e4ee73b6af52",
+                "3c4e0ba0bc7de073",
+                "7b7ab675c9581bdb"
+            ]
+        ]
+    },
+    {
+        "id": "3c4e0ba0bc7de073",
+        "type": "ui_text",
+        "z": "d94edfc7200152be",
+        "group": "c38375f8835ceadf",
+        "order": 3,
+        "width": 0,
+        "height": 0,
+        "name": "",
+        "label": "y position:",
+        "format": "{{msg.payload.position[1]}}",
+        "layout": "row-spread",
+        "className": "",
+        "style": false,
+        "font": "",
+        "fontSize": 16,
+        "color": "#000000",
+        "x": 750,
+        "y": 220,
+        "wires": []
+    },
+    {
+        "id": "7b7ab675c9581bdb",
+        "type": "ui_text",
+        "z": "d94edfc7200152be",
+        "group": "c38375f8835ceadf",
+        "order": 4,
+        "width": 0,
+        "height": 0,
+        "name": "",
+        "label": "z position:",
+        "format": "{{msg.payload.position[2]}}",
+        "layout": "row-spread",
+        "className": "",
+        "style": false,
+        "font": "",
+        "fontSize": 16,
+        "color": "#000000",
+        "x": 750,
+        "y": 280,
+        "wires": []
+    },
+    {
+        "id": "df4954c0e0477871",
+        "type": "delay",
+        "z": "d94edfc7200152be",
+        "name": "",
+        "pauseType": "rate",
+        "timeout": "5",
+        "timeoutUnits": "seconds",
+        "rate": "1",
+        "nbRateUnits": "1",
+        "rateUnits": "second",
+        "randomFirst": "1",
+        "randomLast": "5",
+        "randomUnits": "seconds",
+        "drop": true,
+        "allowrate": false,
+        "outputs": 1,
+        "x": 510,
+        "y": 700,
+        "wires": [
+            [
+                "2a4377c1ab9d4cb0"
+            ]
+        ]
+    },
+    {
+        "id": "06c9341c5853c3b0",
+        "type": "ros2-subscribe",
+        "z": "d94edfc7200152be",
+        "server": "27129f80a96ce509",
+        "topicname": "/fmu/out/battery_status",
+        "messagetype": "",
+        "x": 240,
+        "y": 380,
+        "wires": [
+            [
+                "96cb415e914805b7"
+            ]
+        ]
+    },
+    {
+        "id": "9df450188c95d188",
+        "type": "debug",
+        "z": "d94edfc7200152be",
+        "name": "print battery into",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "payload",
+        "targetType": "msg",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 760,
+        "y": 380,
+        "wires": []
+    },
+    {
+        "id": "96cb415e914805b7",
+        "type": "delay",
+        "z": "d94edfc7200152be",
+        "name": "",
+        "pauseType": "rate",
+        "timeout": "5",
+        "timeoutUnits": "seconds",
+        "rate": "1",
+        "nbRateUnits": "1",
+        "rateUnits": "second",
+        "randomFirst": "1",
+        "randomLast": "5",
+        "randomUnits": "seconds",
+        "drop": true,
+        "allowrate": false,
+        "outputs": 1,
+        "x": 510,
+        "y": 380,
+        "wires": [
+            [
+                "9df450188c95d188",
+                "1f97085f5b3ab281"
+            ]
+        ]
+    },
+    {
+        "id": "1f97085f5b3ab281",
+        "type": "ui_text",
+        "z": "d94edfc7200152be",
+        "group": "c38375f8835ceadf",
+        "order": 1,
+        "width": 0,
+        "height": 0,
+        "name": "",
+        "label": "battery remaining:",
+        "format": "{{msg.payload.remaining}}",
+        "layout": "row-spread",
+        "className": "",
+        "style": false,
+        "font": "",
+        "fontSize": 16,
+        "color": "#000000",
+        "x": 770,
+        "y": 440,
+        "wires": []
+    },
+    {
+        "id": "c34cfda6f5e986c8",
+        "type": "ros2-subscribe",
+        "z": "d94edfc7200152be",
+        "server": "27129f80a96ce509",
+        "topicname": "/fmu/out/vehicle_status",
+        "messagetype": "",
+        "x": 240,
+        "y": 520,
+        "wires": [
+            [
+                "54b642d806f41e64"
+            ]
+        ]
+    },
+    {
+        "id": "10e7e3d62246b870",
+        "type": "debug",
+        "z": "d94edfc7200152be",
+        "name": "print vehicle status",
+        "active": false,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "payload",
+        "targetType": "msg",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 770,
+        "y": 520,
+        "wires": []
+    },
+    {
+        "id": "54b642d806f41e64",
+        "type": "delay",
+        "z": "d94edfc7200152be",
+        "name": "",
+        "pauseType": "rate",
+        "timeout": "5",
+        "timeoutUnits": "seconds",
+        "rate": "1",
+        "nbRateUnits": "1",
+        "rateUnits": "second",
+        "randomFirst": "1",
+        "randomLast": "5",
+        "randomUnits": "seconds",
+        "drop": true,
+        "allowrate": false,
+        "outputs": 1,
+        "x": 510,
+        "y": 520,
+        "wires": [
+            [
+                "10e7e3d62246b870",
+                "a07e291714f0d141"
+            ]
+        ]
+    },
+    {
+        "id": "a07e291714f0d141",
+        "type": "ui_text",
+        "z": "d94edfc7200152be",
+        "group": "c38375f8835ceadf",
+        "order": 1,
+        "width": 0,
+        "height": 0,
+        "name": "",
+        "label": "flight mode:",
+        "format": "{{msg.payload.nav_state}}",
+        "layout": "row-spread",
+        "className": "",
+        "style": false,
+        "font": "",
+        "fontSize": 16,
+        "color": "#000000",
+        "x": 750,
+        "y": 580,
+        "wires": []
+    },
+    {
+        "id": "ae776f6d1da02661",
+        "type": "ui_text",
+        "z": "a691db1a9e113a84",
+        "group": "4166ed8cf4b1e7d4",
+        "order": 14,
+        "width": 0,
+        "height": 0,
+        "name": "",
+        "label": "Altitude",
+        "format": "{{msg.payload}}",
+        "layout": "row-spread",
+        "className": "",
+        "style": false,
+        "font": "",
+        "fontSize": 16,
+        "color": "#000000",
+        "x": 820,
+        "y": 60,
+        "wires": []
+    },
+    {
+        "id": "124ecd64576594fd",
+        "type": "ros2-subscribe",
+        "z": "a691db1a9e113a84",
+        "server": "27129f80a96ce509",
+        "topicname": "/fmu/out/vehicle_global_position",
+        "messagetype": "",
+        "x": 130,
+        "y": 180,
+        "wires": [
+            [
+                "dbbf851b16148a77"
+            ]
+        ]
+    },
+    {
+        "id": "8eeeac07046c07bc",
+        "type": "function",
+        "z": "a691db1a9e113a84",
+        "name": "round altitude",
+        "func": "msg.payload = Math.round((msg.payload.alt) * 100) / 100\nreturn msg",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 580,
+        "y": 80,
+        "wires": [
+            [
+                "ae776f6d1da02661",
+                "dbb0a6a6836672cb"
+            ]
+        ]
+    },
+    {
+        "id": "dbb0a6a6836672cb",
+        "type": "change",
+        "z": "a691db1a9e113a84",
+        "name": "",
+        "rules": [
+            {
+                "t": "set",
+                "p": "drone_altitude",
+                "pt": "flow",
+                "to": "payload",
+                "tot": "msg"
+            }
+        ],
+        "action": "",
+        "property": "",
+        "from": "",
+        "to": "",
+        "reg": false,
+        "x": 860,
+        "y": 120,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "86049deb15395654",
+        "type": "debug",
+        "z": "a691db1a9e113a84",
+        "name": "debug 5",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "false",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 460,
+        "y": 460,
+        "wires": []
+    },
+    {
+        "id": "ba286d4657da79aa",
+        "type": "ros2-publish",
+        "z": "a691db1a9e113a84",
+        "server": "27129f80a96ce509",
+        "topicname": "/fmu/in/vehicle_command",
+        "messagetype": "px4_msgs/msg/VehicleCommand",
+        "stampheader": false,
+        "x": 530,
+        "y": 380,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "dbbf851b16148a77",
+        "type": "delay",
+        "z": "a691db1a9e113a84",
+        "name": "",
+        "pauseType": "rate",
+        "timeout": "5",
+        "timeoutUnits": "seconds",
+        "rate": "1",
+        "nbRateUnits": "1",
+        "rateUnits": "second",
+        "randomFirst": "1",
+        "randomLast": "5",
+        "randomUnits": "seconds",
+        "drop": true,
+        "allowrate": false,
+        "outputs": 1,
+        "x": 370,
+        "y": 180,
+        "wires": [
+            [
+                "8eeeac07046c07bc",
+                "a1e737cb92abf1f5",
+                "c395d188ef1c9d18",
+                "6bd891e55027cd3a"
+            ]
+        ]
+    },
+    {
+        "id": "386e0bdcda50bed8",
+        "type": "arm",
+        "z": "a691db1a9e113a84",
+        "name": "",
+        "x": 310,
+        "y": 340,
+        "wires": [
+            [
+                "ba286d4657da79aa"
+            ]
+        ]
+    },
+    {
+        "id": "4464420002130254",
+        "type": "inject",
+        "z": "a691db1a9e113a84",
+        "name": "",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 160,
+        "y": 340,
+        "wires": [
+            [
+                "386e0bdcda50bed8"
+            ]
+        ]
+    },
+    {
+        "id": "a1e737cb92abf1f5",
+        "type": "function",
+        "z": "a691db1a9e113a84",
+        "name": "latitude",
+        "func": "msg.payload = msg.payload.lat\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 560,
+        "y": 180,
+        "wires": [
+            [
+                "4b71f66bf533618a",
+                "ba80fdd4b8731061"
+            ]
+        ]
+    },
+    {
+        "id": "6bd891e55027cd3a",
+        "type": "debug",
+        "z": "a691db1a9e113a84",
+        "name": "print drone location",
+        "active": false,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "payload",
+        "targetType": "msg",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 310,
+        "y": 80,
+        "wires": []
+    },
+    {
+        "id": "c395d188ef1c9d18",
+        "type": "function",
+        "z": "a691db1a9e113a84",
+        "name": "longitude",
+        "func": "msg.payload = msg.payload.lon\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 560,
+        "y": 280,
+        "wires": [
+            [
+                "f6c1daa76322acba",
+                "ecb1849d8cdb5fba"
+            ]
+        ]
+    },
+    {
+        "id": "4b71f66bf533618a",
+        "type": "ui_text",
+        "z": "a691db1a9e113a84",
+        "group": "4166ed8cf4b1e7d4",
+        "order": 14,
+        "width": 0,
+        "height": 0,
+        "name": "",
+        "label": "Latitude",
+        "format": "{{msg.payload}}",
+        "layout": "row-spread",
+        "className": "",
+        "style": false,
+        "font": "",
+        "fontSize": 16,
+        "color": "#000000",
+        "x": 820,
+        "y": 180,
+        "wires": []
+    },
+    {
+        "id": "f6c1daa76322acba",
+        "type": "ui_text",
+        "z": "a691db1a9e113a84",
+        "group": "4166ed8cf4b1e7d4",
+        "order": 14,
+        "width": 0,
+        "height": 0,
+        "name": "",
+        "label": "Longitude",
+        "format": "{{msg.payload}}",
+        "layout": "row-spread",
+        "className": "",
+        "style": false,
+        "font": "",
+        "fontSize": 16,
+        "color": "#000000",
+        "x": 820,
+        "y": 300,
+        "wires": []
+    },
+    {
+        "id": "ba80fdd4b8731061",
+        "type": "change",
+        "z": "a691db1a9e113a84",
+        "name": "flow.drone_latitude",
+        "rules": [
+            {
+                "t": "set",
+                "p": "drone_latitude",
+                "pt": "flow",
+                "to": "payload",
+                "tot": "msg"
+            }
+        ],
+        "action": "",
+        "property": "",
+        "from": "",
+        "to": "",
+        "reg": false,
+        "x": 850,
+        "y": 240,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "ecb1849d8cdb5fba",
+        "type": "change",
+        "z": "a691db1a9e113a84",
+        "name": "flow.drone_latitude",
+        "rules": [
+            {
+                "t": "set",
+                "p": "drone_longitude",
+                "pt": "flow",
+                "to": "payload",
+                "tot": "msg"
+            }
+        ],
+        "action": "",
+        "property": "",
+        "from": "",
+        "to": "",
+        "reg": false,
+        "x": 850,
+        "y": 360,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "3e0c8785a15f6a18",
+        "type": "inject",
+        "z": "a691db1a9e113a84",
+        "name": "",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 160,
+        "y": 400,
+        "wires": [
+            [
+                "9a5933e0dbdaedcc"
+            ]
+        ]
+    },
+    {
+        "id": "9a5933e0dbdaedcc",
+        "type": "function",
+        "z": "a691db1a9e113a84",
+        "name": "takeoff",
+        "func": "let json = {\n    \"command\": 22, \n    \"param1\": -1, \n    \"param2\": 0, \n    \"param3\": 0, \n    \"param4\": 0, \n    \"param5\": flow.get(\"drone_latitude\"), \n    \"param6\": flow.get(\"drone_longitude\"), \n    \"param7\": flow.get(\"drone_altitude\") + 3\n}\nmsg.payload = json\nreturn msg",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 310,
+        "y": 400,
+        "wires": [
+            [
+                "86049deb15395654",
+                "ba286d4657da79aa"
+            ]
+        ]
+    },
+    {
+        "id": "a3c175e5e85914c8",
+        "type": "land",
+        "z": "a691db1a9e113a84",
+        "name": "",
+        "x": 310,
+        "y": 460,
+        "wires": [
+            [
+                "ba286d4657da79aa"
+            ]
+        ]
+    },
+    {
+        "id": "c2eeada9357d6016",
+        "type": "inject",
+        "z": "a691db1a9e113a84",
+        "name": "",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 160,
+        "y": 460,
+        "wires": [
+            [
+                "a3c175e5e85914c8"
+            ]
+        ]
+    },
+    {
+        "id": "ee2ba5b912f3820b",
+        "type": "disarm",
+        "z": "a691db1a9e113a84",
+        "name": "",
+        "x": 330,
+        "y": 520,
+        "wires": [
+            [
+                "ba286d4657da79aa"
+            ]
+        ]
+    },
+    {
+        "id": "9faa0299e99e4322",
+        "type": "inject",
+        "z": "a691db1a9e113a84",
+        "name": "",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 160,
+        "y": 520,
+        "wires": [
+            [
+                "ee2ba5b912f3820b"
+            ]
+        ]
+    },
+    {
+        "id": "29e53340ef49ce77",
+        "type": "ros2-publish",
+        "z": "e768c19cc0da9678",
+        "server": "27129f80a96ce509",
+        "topicname": "/fmu/in/offboard_control_mode",
+        "messagetype": "px4_msgs/msg/OffboardControlMode",
+        "stampheader": false,
+        "x": 790,
+        "y": 320,
+        "wires": [
+            [
+                "1c5fbcfced8f9252",
+                "04b22aa18610eeb5"
+            ]
+        ]
+    },
+    {
+        "id": "1c5fbcfced8f9252",
+        "type": "delay",
+        "z": "e768c19cc0da9678",
+        "name": "",
+        "pauseType": "delay",
+        "timeout": "100",
+        "timeoutUnits": "milliseconds",
+        "rate": "1",
+        "nbRateUnits": "1",
+        "rateUnits": "second",
+        "randomFirst": "1",
+        "randomLast": "5",
+        "randomUnits": "seconds",
+        "drop": false,
+        "allowrate": false,
+        "outputs": 1,
+        "x": 510,
+        "y": 400,
+        "wires": [
+            [
+                "e8aa4e2ceaea1f22"
+            ]
+        ]
+    },
+    {
+        "id": "e8aa4e2ceaea1f22",
+        "type": "function",
+        "z": "e768c19cc0da9678",
+        "name": "offboard heartbeat",
+        "func": "let offboardControlMode = {\n    \"position\": true,\n}\n\n// Only send the heartbeat if flight mode is set to offboard\n// if (flow.get(\"current_flight_mode\") == 14) {\n    msg.payload = offboardControlMode\n    return msg\n// }",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 490,
+        "y": 320,
+        "wires": [
+            [
+                "29e53340ef49ce77"
+            ]
+        ]
+    },
+    {
+        "id": "86ea8d29eb6e3e9c",
+        "type": "ros2-publish",
+        "z": "e768c19cc0da9678",
+        "server": "27129f80a96ce509",
+        "topicname": "/fmu/in/vehicle_command",
+        "messagetype": "px4_msgs/msg/VehicleCommand",
+        "stampheader": false,
+        "x": 590,
+        "y": 680,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "51573c7cbe23531b",
+        "type": "inject",
+        "z": "e768c19cc0da9678",
+        "name": "offboard",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "{\"command\":176,\"param1\":1,\"param2\":6}",
+        "payloadType": "json",
+        "x": 180,
+        "y": 600,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "7ba707f2050653d7",
+        "type": "inject",
+        "z": "e768c19cc0da9678",
+        "name": "hold",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "{\"command\":176,\"param1\":1,\"param2\":4,\"param3\":3}",
+        "payloadType": "json",
+        "x": 190,
+        "y": 640,
+        "wires": [
+            [
+                "86ea8d29eb6e3e9c"
+            ]
+        ]
+    },
+    {
+        "id": "3d6920e4d5733888",
+        "type": "inject",
+        "z": "e768c19cc0da9678",
+        "name": "stabilized",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "{\"command\":176,\"param1\":1,\"param2\":7}",
+        "payloadType": "json",
+        "x": 180,
+        "y": 560,
+        "wires": [
+            [
+                "86ea8d29eb6e3e9c"
+            ]
+        ]
+    },
+    {
+        "id": "41cf150f64cc4078",
+        "type": "comment",
+        "z": "e768c19cc0da9678",
+        "name": "https://github.com/PX4/PX4-Autopilot/blob/main/src/modules/commander/Commander.cpp#L388",
+        "info": "",
+        "x": 400,
+        "y": 460,
+        "wires": []
+    },
+    {
+        "id": "a0626b654553fea8",
+        "type": "comment",
+        "z": "e768c19cc0da9678",
+        "name": "https://discuss.px4.io/t/switching-modes-in-px4-using-ros2-and-uxrce-dds/37137/2",
+        "info": "",
+        "x": 350,
+        "y": 500,
+        "wires": []
+    },
+    {
+        "id": "e0d61e44670c2ae8",
+        "type": "inject",
+        "z": "e768c19cc0da9678",
+        "name": "arm",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "{\"command\":400,\"param1\":1,\"param2\":0}",
+        "payloadType": "json",
+        "x": 190,
+        "y": 680,
+        "wires": [
+            [
+                "86ea8d29eb6e3e9c"
+            ]
+        ]
+    },
+    {
+        "id": "27cf97d74ed93ddd",
+        "type": "inject",
+        "z": "e768c19cc0da9678",
+        "name": "disarm",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "{\"command\":400,\"param1\":0,\"param2\":0}",
+        "payloadType": "json",
+        "x": 190,
+        "y": 720,
+        "wires": [
+            [
+                "86ea8d29eb6e3e9c"
+            ]
+        ]
+    },
+    {
+        "id": "4a02d7e5afd462ee",
+        "type": "inject",
+        "z": "e768c19cc0da9678",
+        "name": "land",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "{\"command\":21}",
+        "payloadType": "json",
+        "x": 190,
+        "y": 840,
+        "wires": [
+            [
+                "86ea8d29eb6e3e9c"
+            ]
+        ]
+    },
+    {
+        "id": "b5a7ac2a4b0caa1e",
+        "type": "comment",
+        "z": "e768c19cc0da9678",
+        "name": "Start sending the offboard heartbeat message so we can arm in offboard mode",
+        "info": "",
+        "x": 340,
+        "y": 260,
+        "wires": []
+    },
+    {
+        "id": "d3a675a7fdec0864",
+        "type": "ui_button",
+        "z": "e768c19cc0da9678",
+        "name": "",
+        "group": "5e97842196ee06b6",
+        "order": 11,
+        "width": 0,
+        "height": 0,
+        "passthru": false,
+        "label": "Arm drone",
+        "tooltip": "",
+        "color": "",
+        "bgcolor": "",
+        "className": "",
+        "icon": "",
+        "payload": "",
+        "payloadType": "date",
+        "topic": "topic",
+        "topicType": "msg",
+        "x": 370,
+        "y": 580,
+        "wires": [
+            [
+                "f1b214c36a44691b"
+            ]
+        ]
+    },
+    {
+        "id": "f3a9816e169032ce",
+        "type": "ui_button",
+        "z": "e768c19cc0da9678",
+        "name": "",
+        "group": "5e97842196ee06b6",
+        "order": 10,
+        "width": 0,
+        "height": 0,
+        "passthru": false,
+        "label": "Offboard flight mode",
+        "tooltip": "",
+        "color": "",
+        "bgcolor": "",
+        "className": "",
+        "icon": "",
+        "payload": "{\"command\":176,\"param1\":1,\"param2\":6}",
+        "payloadType": "json",
+        "topic": "topic",
+        "topicType": "msg",
+        "x": 400,
+        "y": 540,
+        "wires": [
+            [
+                "9c7da5306de96025"
+            ]
+        ]
+    },
+    {
+        "id": "ea35d0e5ae1a6a18",
+        "type": "ui_button",
+        "z": "e768c19cc0da9678",
+        "name": "",
+        "group": "5e97842196ee06b6",
+        "order": 19,
+        "width": 0,
+        "height": 0,
+        "passthru": false,
+        "label": "Land",
+        "tooltip": "",
+        "color": "",
+        "bgcolor": "",
+        "className": "",
+        "icon": "",
+        "payload": "{\"command\":21}",
+        "payloadType": "json",
+        "topic": "topic",
+        "topicType": "msg",
+        "x": 190,
+        "y": 880,
+        "wires": [
+            [
+                "86ea8d29eb6e3e9c"
+            ]
+        ]
+    },
+    {
+        "id": "43d0af16e9fd4786",
+        "type": "ros2-subscribe",
+        "z": "e768c19cc0da9678",
+        "server": "27129f80a96ce509",
+        "topicname": "/fmu/out/vehicle_local_position",
+        "messagetype": "px4_msgs/msg/VehicleLocalPosition",
+        "x": 910,
+        "y": 140,
+        "wires": [
+            [
+                "fb76f6ef6ab1088d",
+                "d781f7b43060a939",
+                "15b1e08659d29c42",
+                "32d31555c56c9a05"
+            ]
+        ]
+    },
+    {
+        "id": "fb76f6ef6ab1088d",
+        "type": "function",
+        "z": "e768c19cc0da9678",
+        "name": "set current heading",
+        "func": "let current_heading = msg.payload.heading\nmsg.payload = Math.round(current_heading * 100) / 100\nflow.set(\"current_heading\", current_heading)\nreturn msg",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1190,
+        "y": 240,
+        "wires": [
+            [
+                "ac34a5fb077829c6"
+            ]
+        ]
+    },
+    {
+        "id": "d781f7b43060a939",
+        "type": "function",
+        "z": "e768c19cc0da9678",
+        "name": "set current x",
+        "func": "let x = msg.payload.x\nmsg.payload = Math.round(x * 100) / 100\nflow.set(\"current_x\", x)\nreturn msg",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1170,
+        "y": 60,
+        "wires": [
+            [
+                "f10eb3165dda1bf0"
+            ]
+        ]
+    },
+    {
+        "id": "15b1e08659d29c42",
+        "type": "function",
+        "z": "e768c19cc0da9678",
+        "name": "set current y",
+        "func": "let y = msg.payload.y\nmsg.payload = Math.round(y * 100) / 100\nflow.set(\"current_y\", y)\nreturn msg",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1170,
+        "y": 120,
+        "wires": [
+            [
+                "ab94c08e491c6c7d"
+            ]
+        ]
+    },
+    {
+        "id": "32d31555c56c9a05",
+        "type": "function",
+        "z": "e768c19cc0da9678",
+        "name": "set current z",
+        "func": "let z = msg.payload.z\nmsg.payload = Math.round(z * 100) / 100\nflow.set(\"current_z\", z)\nreturn msg",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1170,
+        "y": 180,
+        "wires": [
+            [
+                "34a22118c0caf87f"
+            ]
+        ]
+    },
+    {
+        "id": "f10eb3165dda1bf0",
+        "type": "ui_text",
+        "z": "e768c19cc0da9678",
+        "group": "5e97842196ee06b6",
+        "order": 2,
+        "width": 0,
+        "height": 0,
+        "name": "",
+        "label": "X",
+        "format": "{{msg.payload}}",
+        "layout": "row-spread",
+        "className": "",
+        "style": false,
+        "font": "",
+        "fontSize": 16,
+        "color": "#000000",
+        "x": 1370,
+        "y": 60,
+        "wires": []
+    },
+    {
+        "id": "ab94c08e491c6c7d",
+        "type": "ui_text",
+        "z": "e768c19cc0da9678",
+        "group": "5e97842196ee06b6",
+        "order": 4,
+        "width": 0,
+        "height": 0,
+        "name": "",
+        "label": "Y",
+        "format": "{{msg.payload}}",
+        "layout": "row-spread",
+        "className": "",
+        "style": false,
+        "font": "",
+        "fontSize": 16,
+        "color": "#000000",
+        "x": 1370,
+        "y": 120,
+        "wires": []
+    },
+    {
+        "id": "34a22118c0caf87f",
+        "type": "ui_text",
+        "z": "e768c19cc0da9678",
+        "group": "5e97842196ee06b6",
+        "order": 6,
+        "width": 0,
+        "height": 0,
+        "name": "",
+        "label": "Z",
+        "format": "{{msg.payload}}",
+        "layout": "row-spread",
+        "className": "",
+        "style": false,
+        "font": "",
+        "fontSize": 16,
+        "color": "#000000",
+        "x": 1370,
+        "y": 180,
+        "wires": []
+    },
+    {
+        "id": "ac34a5fb077829c6",
+        "type": "ui_text",
+        "z": "e768c19cc0da9678",
+        "group": "5e97842196ee06b6",
+        "order": 8,
+        "width": 0,
+        "height": 0,
+        "name": "",
+        "label": "Heading",
+        "format": "{{msg.payload}}",
+        "layout": "row-spread",
+        "className": "",
+        "style": false,
+        "font": "",
+        "fontSize": 16,
+        "color": "#000000",
+        "x": 1380,
+        "y": 240,
+        "wires": []
+    },
+    {
+        "id": "e3dfb1cc46c3ae5f",
+        "type": "inject",
+        "z": "e768c19cc0da9678",
+        "name": "takeoff",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 190,
+        "y": 760,
+        "wires": [
+            [
+                "be2b770ac31d638c"
+            ]
+        ]
+    },
+    {
+        "id": "be2b770ac31d638c",
+        "type": "function",
+        "z": "e768c19cc0da9678",
+        "name": "function 1",
+        "func": "let takeoff = {\n    \"command\": 22,\n    \"param1\": -1,\n    \"param7\": flow.get(\"current_z\") + 5\n}\n\nmsg.payload = takeoff\nreturn msg\n\n\n// msg.command = VehicleCommand.VEHICLE_CMD_NAV_TAKEOFF\n//         msg.param1 = float(-1)\n//         msg.param2 = float(0)\n//         msg.param3 = float(0)\n//         msg.param4 = float('nan')\n//         msg.param5 = float('nan')\n//         msg.param6 = float('nan')\n//         msg.param7 = float(alt + self.alt) \n// return msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 440,
+        "y": 820,
+        "wires": [
+            [
+                "86ea8d29eb6e3e9c"
+            ]
+        ]
+    },
+    {
+        "id": "cacfbbf3845b4c4b",
+        "type": "function",
+        "z": "e768c19cc0da9678",
+        "name": "setpoint manager",
+        "func": "let position = {\n    \"position\": [\n        flow.get(\"setpoint_x\"),\n        flow.get(\"setpoint_y\"),\n        flow.get(\"setpoint_z\")\n    ],\n    \"yaw\": flow.get(\"setpoint_heading\")\n}\nmsg.payload = position\nreturn msg",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 450,
+        "y": 1860,
+        "wires": [
+            [
+                "b4f471e7e1954462",
+                "631cf924412c0a25"
+            ]
+        ]
+    },
+    {
+        "id": "4f06bc67a9354850",
+        "type": "function",
+        "z": "e768c19cc0da9678",
+        "name": "forward",
+        "func": "let distance = 1\nlet new_x = distance * Math.cos(flow.get(\"current_heading\")) + flow.get(\"current_x\")\nlet new_y = distance * Math.sin(flow.get(\"current_heading\")) + flow.get(\"current_y\")\n\nflow.set(\"setpoint_x\", new_x)\nflow.set(\"setpoint_y\", new_y)\n\nreturn msg",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 240,
+        "y": 1740,
+        "wires": [
+            [
+                "cacfbbf3845b4c4b"
+            ]
+        ]
+    },
+    {
+        "id": "ad0fc481928caf4f",
+        "type": "function",
+        "z": "e768c19cc0da9678",
+        "name": "backward",
+        "func": "let distance = 1\nlet new_x = distance * Math.cos(flow.get(\"current_heading\") + Math.PI) + flow.get(\"current_x\")\nlet new_y = distance * Math.sin(flow.get(\"current_heading\") + Math.PI) + flow.get(\"current_y\")\n\nflow.set(\"setpoint_x\", new_x)\nflow.set(\"setpoint_y\", new_y)\n\nreturn msg",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 240,
+        "y": 1800,
+        "wires": [
+            [
+                "cacfbbf3845b4c4b"
+            ]
+        ]
+    },
+    {
+        "id": "05de19cc14adc2b6",
+        "type": "function",
+        "z": "e768c19cc0da9678",
+        "name": "left",
+        "func": "let distance = 1\nlet new_x = distance * Math.cos(flow.get(\"current_heading\") + -1 * (Math.PI / 2)) + flow.get(\"current_x\")\nlet new_y = distance * Math.sin(flow.get(\"current_heading\") + -1 * (Math.PI / 2)) + flow.get(\"current_y\")\n\nflow.set(\"setpoint_x\", new_x)\nflow.set(\"setpoint_y\", new_y)\n\nreturn msg",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 250,
+        "y": 1860,
+        "wires": [
+            [
+                "cacfbbf3845b4c4b"
+            ]
+        ]
+    },
+    {
+        "id": "11026dfc1cd09029",
+        "type": "function",
+        "z": "e768c19cc0da9678",
+        "name": "right",
+        "func": "let distance = 1\nlet new_x = distance * Math.cos(flow.get(\"current_heading\") + (Math.PI / 2)) + flow.get(\"current_x\")\nlet new_y = distance * Math.sin(flow.get(\"current_heading\") + (Math.PI / 2)) + flow.get(\"current_y\")\n\nflow.set(\"setpoint_x\", new_x)\nflow.set(\"setpoint_y\", new_y)\n\nreturn msg",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 250,
+        "y": 1920,
+        "wires": [
+            [
+                "cacfbbf3845b4c4b"
+            ]
+        ]
+    },
+    {
+        "id": "b4f471e7e1954462",
+        "type": "ros2-publish",
+        "z": "e768c19cc0da9678",
+        "server": "27129f80a96ce509",
+        "topicname": "/fmu/in/trajectory_setpoint",
+        "messagetype": "px4_msgs/msg/TrajectorySetpoint",
+        "stampheader": false,
+        "x": 760,
+        "y": 1860,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "2be381e5f550a017",
+        "type": "function",
+        "z": "e768c19cc0da9678",
+        "name": "up",
+        "func": "let distance = 1\nflow.set(\"setpoint_z\", flow.get(\"current_z\") + distance * -1)\n\nreturn msg",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 250,
+        "y": 1980,
+        "wires": [
+            [
+                "cacfbbf3845b4c4b"
+            ]
+        ]
+    },
+    {
+        "id": "e7f8c4395b1d66b5",
+        "type": "function",
+        "z": "e768c19cc0da9678",
+        "name": "down",
+        "func": "let distance = 1\nflow.set(\"setpoint_z\", flow.get(\"current_z\") + distance)\n\nreturn msg",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 250,
+        "y": 2040,
+        "wires": [
+            [
+                "cacfbbf3845b4c4b"
+            ]
+        ]
+    },
+    {
+        "id": "dd4f2eee2d25fae9",
+        "type": "function",
+        "z": "e768c19cc0da9678",
+        "name": "takeoff",
+        "func": "let distance = 2\n\nflow.set(\"setpoint_x\", flow.get(\"current_x\"))\nflow.set(\"setpoint_y\", flow.get(\"current_y\"))\nflow.set(\"setpoint_z\", flow.get(\"current_z\") - distance)\nflow.set(\"setpoint_heading\", flow.get(\"current_heading\"))\n\nreturn msg",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 250,
+        "y": 1680,
+        "wires": [
+            [
+                "cacfbbf3845b4c4b"
+            ]
+        ]
+    },
+    {
+        "id": "f1b214c36a44691b",
+        "type": "function",
+        "z": "e768c19cc0da9678",
+        "name": "arm",
+        "func": "msg.payload = {\n    \"command\": 400,\n    \"param1\": 1,\n    \"param2\": 0\n}\n\nreturn msg",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 510,
+        "y": 580,
+        "wires": [
+            [
+                "9c7da5306de96025"
+            ]
+        ]
+    },
+    {
+        "id": "57279d179595d56c",
+        "type": "ui_text",
+        "z": "e768c19cc0da9678",
+        "group": "5e97842196ee06b6",
+        "order": 1,
+        "width": 0,
+        "height": 0,
+        "name": "",
+        "label": "Current Flight Mode",
+        "format": "{{msg.payload.flight_mode}}",
+        "layout": "row-spread",
+        "className": "",
+        "style": false,
+        "font": "",
+        "fontSize": 16,
+        "color": "#000000",
+        "x": 700,
+        "y": 80,
+        "wires": []
+    },
+    {
+        "id": "ee7ae77292d53306",
+        "type": "ros2-subscribe",
+        "z": "e768c19cc0da9678",
+        "server": "27129f80a96ce509",
+        "topicname": "/fmu/out/vehicle_status",
+        "messagetype": "",
+        "x": 180,
+        "y": 140,
+        "wires": [
+            [
+                "2c5a4d6ea290b29b"
+            ]
+        ]
+    },
+    {
+        "id": "2c5a4d6ea290b29b",
+        "type": "function",
+        "z": "e768c19cc0da9678",
+        "name": "get flight mode",
+        "func": "let flight_mode = msg.payload.nav_state\nflow.set(\"current_flight_mode\", flight_mode)\nmsg.payload.flight_mode = flight_mode\n// msg.payload.setpoint_x = flow.get(\"setpoint_x\").toFixed(2)\n// msg.payload.setpoint_y = flow.get(\"setpoint_y\").toFixed(2)\n// msg.payload.setpoint_z = flow.get(\"setpoint_z\").toFixed(2)\nreturn msg",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 440,
+        "y": 140,
+        "wires": [
+            [
+                "57279d179595d56c",
+                "97ed472061216e5d",
+                "1890850bb897be32",
+                "66e9411049484047"
+            ]
+        ]
+    },
+    {
+        "id": "e5222c4dad4ea4ec",
+        "type": "comment",
+        "z": "e768c19cc0da9678",
+        "name": "Monitor current flight mode and begin offboard heartbeat if offboard enabled",
+        "info": "",
+        "x": 350,
+        "y": 40,
+        "wires": []
+    },
+    {
+        "id": "04b22aa18610eeb5",
+        "type": "debug",
+        "z": "e768c19cc0da9678",
+        "name": "debug 1",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "false",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 1000,
+        "y": 380,
+        "wires": []
+    },
+    {
+        "id": "631cf924412c0a25",
+        "type": "debug",
+        "z": "e768c19cc0da9678",
+        "name": "debug 2",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "false",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 640,
+        "y": 1760,
+        "wires": []
+    },
+    {
+        "id": "97ed472061216e5d",
+        "type": "ui_text",
+        "z": "e768c19cc0da9678",
+        "group": "5e97842196ee06b6",
+        "order": 3,
+        "width": 0,
+        "height": 0,
+        "name": "",
+        "label": "Setpoint X",
+        "format": "{{msg.payload.setpoint_x}}",
+        "layout": "row-spread",
+        "className": "",
+        "style": false,
+        "font": "",
+        "fontSize": 16,
+        "color": "#000000",
+        "x": 670,
+        "y": 120,
+        "wires": []
+    },
+    {
+        "id": "69d3d20809a89c5f",
+        "type": "ui_button",
+        "z": "e768c19cc0da9678",
+        "name": "",
+        "group": "5e97842196ee06b6",
+        "order": 9,
+        "width": 0,
+        "height": 0,
+        "passthru": false,
+        "label": "Start offboard heartbeat",
+        "tooltip": "",
+        "color": "",
+        "bgcolor": "",
+        "className": "",
+        "icon": "",
+        "payload": "",
+        "payloadType": "date",
+        "topic": "topic",
+        "topicType": "msg",
+        "x": 170,
+        "y": 360,
+        "wires": [
+            [
+                "e8aa4e2ceaea1f22"
+            ]
+        ]
+    },
+    {
+        "id": "24a03e61200a6f8d",
+        "type": "inject",
+        "z": "e768c19cc0da9678",
+        "name": "Start offboard heartbeat",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 180,
+        "y": 300,
+        "wires": [
+            [
+                "e8aa4e2ceaea1f22"
+            ]
+        ]
+    },
+    {
+        "id": "1890850bb897be32",
+        "type": "ui_text",
+        "z": "e768c19cc0da9678",
+        "group": "5e97842196ee06b6",
+        "order": 5,
+        "width": 0,
+        "height": 0,
+        "name": "",
+        "label": "Setpoint Y",
+        "format": "{{msg.payload.setpoint_y}}",
+        "layout": "row-spread",
+        "className": "",
+        "style": false,
+        "font": "",
+        "fontSize": 16,
+        "color": "#000000",
+        "x": 670,
+        "y": 160,
+        "wires": []
+    },
+    {
+        "id": "66e9411049484047",
+        "type": "ui_text",
+        "z": "e768c19cc0da9678",
+        "group": "5e97842196ee06b6",
+        "order": 7,
+        "width": 0,
+        "height": 0,
+        "name": "",
+        "label": "Setpoint Z",
+        "format": "{{msg.payload.setpoint_z}}",
+        "layout": "row-spread",
+        "className": "",
+        "style": false,
+        "font": "",
+        "fontSize": 16,
+        "color": "#000000",
+        "x": 670,
+        "y": 200,
+        "wires": []
+    },
+    {
+        "id": "9c7da5306de96025",
+        "type": "function",
+        "z": "e768c19cc0da9678",
+        "name": "initialize setpoints",
+        "func": "flow.set(\"setpoint_x\", flow.get(\"current_x\"))\nflow.set(\"setpoint_y\", flow.get(\"current_y\"))\nflow.set(\"setpoint_z\", flow.get(\"current_z\"))\nflow.set(\"setpoint_heading\", flow.get(\"current_heading\"))\n\nreturn msg",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 690,
+        "y": 540,
+        "wires": [
+            [
+                "86ea8d29eb6e3e9c"
+            ]
+        ]
+    },
+    {
+        "id": "4ee3b6561e7b3b57",
+        "type": "function",
+        "z": "e768c19cc0da9678",
+        "name": "setpoint manager",
+        "func": "// Only send setpoints if we're in offboard mode\nif (flow.get(\"current_flight_mode\") == 14) {\n    let position = {\n        \"position\": [\n            flow.get(\"setpoint_x\"),\n            flow.get(\"setpoint_y\"),\n            flow.get(\"setpoint_z\")\n        ],\n        \"yaw\": flow.get(\"setpoint_heading\")\n    }\n    msg.payload = position\n    return msg\n}",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 650,
+        "y": 1240,
+        "wires": [
+            [
+                "a9121fb60aa7d30d"
+            ]
+        ]
+    },
+    {
+        "id": "d268e25e6cafab5a",
+        "type": "function",
+        "z": "e768c19cc0da9678",
+        "name": "forward",
+        "func": "let distance = 1\nlet new_x = distance * Math.cos(flow.get(\"current_heading\")) + flow.get(\"current_x\")\nlet new_y = distance * Math.sin(flow.get(\"current_heading\")) + flow.get(\"current_y\")\n\nflow.set(\"setpoint_x\", new_x)\nflow.set(\"setpoint_y\", new_y)\n\nreturn msg",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 360,
+        "y": 1120,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "68c84c8092535827",
+        "type": "function",
+        "z": "e768c19cc0da9678",
+        "name": "backward",
+        "func": "let distance = 1\nlet new_x = distance * Math.cos(flow.get(\"current_heading\") + Math.PI) + flow.get(\"current_x\")\nlet new_y = distance * Math.sin(flow.get(\"current_heading\") + Math.PI) + flow.get(\"current_y\")\n\nflow.set(\"setpoint_x\", new_x)\nflow.set(\"setpoint_y\", new_y)\n\nreturn msg",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 360,
+        "y": 1200,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "21bd06a3d3d57302",
+        "type": "function",
+        "z": "e768c19cc0da9678",
+        "name": "left",
+        "func": "let distance = 1\nlet new_x = distance * Math.cos(flow.get(\"current_heading\") + -1 * (Math.PI / 2)) + flow.get(\"current_x\")\nlet new_y = distance * Math.sin(flow.get(\"current_heading\") + -1 * (Math.PI / 2)) + flow.get(\"current_y\")\n\nflow.set(\"setpoint_x\", new_x)\nflow.set(\"setpoint_y\", new_y)\n\nreturn msg",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 350,
+        "y": 1280,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "ff519fcd4338d292",
+        "type": "function",
+        "z": "e768c19cc0da9678",
+        "name": "right",
+        "func": "let distance = 1\nlet new_x = distance * Math.cos(flow.get(\"current_heading\") + (Math.PI / 2)) + flow.get(\"current_x\")\nlet new_y = distance * Math.sin(flow.get(\"current_heading\") + (Math.PI / 2)) + flow.get(\"current_y\")\n\nflow.set(\"setpoint_x\", new_x)\nflow.set(\"setpoint_y\", new_y)\n\nreturn msg",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 350,
+        "y": 1360,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "a9121fb60aa7d30d",
+        "type": "ros2-publish",
+        "z": "e768c19cc0da9678",
+        "server": "27129f80a96ce509",
+        "topicname": "/fmu/in/trajectory_setpoint",
+        "messagetype": "px4_msgs/msg/TrajectorySetpoint",
+        "stampheader": false,
+        "x": 960,
+        "y": 1240,
+        "wires": [
+            [
+                "e33a503624bdc29f"
+            ]
+        ]
+    },
+    {
+        "id": "36a57848fc40a563",
+        "type": "inject",
+        "z": "e768c19cc0da9678",
+        "name": "",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 180,
+        "y": 1140,
+        "wires": [
+            [
+                "d268e25e6cafab5a"
+            ]
+        ]
+    },
+    {
+        "id": "49af507655b18c6b",
+        "type": "inject",
+        "z": "e768c19cc0da9678",
+        "name": "",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 180,
+        "y": 1220,
+        "wires": [
+            [
+                "68c84c8092535827"
+            ]
+        ]
+    },
+    {
+        "id": "3b2f5f476c3e85cd",
+        "type": "inject",
+        "z": "e768c19cc0da9678",
+        "name": "",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 180,
+        "y": 1300,
+        "wires": [
+            [
+                "21bd06a3d3d57302"
+            ]
+        ]
+    },
+    {
+        "id": "803233882115069a",
+        "type": "inject",
+        "z": "e768c19cc0da9678",
+        "name": "",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 180,
+        "y": 1380,
+        "wires": [
+            [
+                "ff519fcd4338d292"
+            ]
+        ]
+    },
+    {
+        "id": "90a64faec87d3acd",
+        "type": "function",
+        "z": "e768c19cc0da9678",
+        "name": "up",
+        "func": "let distance = 1\nflow.set(\"setpoint_z\", flow.get(\"current_z\") + distance * -1)\n\nreturn msg",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 350,
+        "y": 1440,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "2f1641bdb39850dd",
+        "type": "inject",
+        "z": "e768c19cc0da9678",
+        "name": "",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 180,
+        "y": 1460,
+        "wires": [
+            [
+                "90a64faec87d3acd"
+            ]
+        ]
+    },
+    {
+        "id": "4f844fa7986fa111",
+        "type": "function",
+        "z": "e768c19cc0da9678",
+        "name": "down",
+        "func": "let distance = 1\nflow.set(\"setpoint_z\", flow.get(\"current_z\") + distance)\n\nreturn msg",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 350,
+        "y": 1520,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "212d9351d62ea3bd",
+        "type": "inject",
+        "z": "e768c19cc0da9678",
+        "name": "",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 180,
+        "y": 1540,
+        "wires": [
+            [
+                "4f844fa7986fa111"
+            ]
+        ]
+    },
+    {
+        "id": "9e8a9c7bb90367ce",
+        "type": "function",
+        "z": "e768c19cc0da9678",
+        "name": "takeoff",
+        "func": "let distance = 2\n\nflow.set(\"setpoint_x\", flow.get(\"current_x\"))\nflow.set(\"setpoint_y\", flow.get(\"current_y\"))\nflow.set(\"setpoint_z\", flow.get(\"current_z\") - distance)\nflow.set(\"setpoint_heading\", flow.get(\"current_heading\"))\n\nreturn msg",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 350,
+        "y": 1040,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "6a1a48532a01091e",
+        "type": "inject",
+        "z": "e768c19cc0da9678",
+        "name": "",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 180,
+        "y": 1060,
+        "wires": [
+            [
+                "9e8a9c7bb90367ce"
+            ]
+        ]
+    },
+    {
+        "id": "fed75f478dce5661",
+        "type": "ui_button",
+        "z": "e768c19cc0da9678",
+        "name": "",
+        "group": "5e97842196ee06b6",
+        "order": 12,
+        "width": 0,
+        "height": 0,
+        "passthru": false,
+        "label": "Takeoff",
+        "tooltip": "",
+        "color": "",
+        "bgcolor": "",
+        "className": "",
+        "icon": "",
+        "payload": "",
+        "payloadType": "date",
+        "topic": "topic",
+        "topicType": "msg",
+        "x": 180,
+        "y": 1020,
+        "wires": [
+            [
+                "9e8a9c7bb90367ce"
+            ]
+        ]
+    },
+    {
+        "id": "cde857ffff654e62",
+        "type": "ui_button",
+        "z": "e768c19cc0da9678",
+        "name": "",
+        "group": "5e97842196ee06b6",
+        "order": 13,
+        "width": 0,
+        "height": 0,
+        "passthru": false,
+        "label": "Right",
+        "tooltip": "",
+        "color": "",
+        "bgcolor": "",
+        "className": "",
+        "icon": "",
+        "payload": "",
+        "payloadType": "date",
+        "topic": "topic",
+        "topicType": "msg",
+        "x": 190,
+        "y": 1340,
+        "wires": [
+            [
+                "ff519fcd4338d292"
+            ]
+        ]
+    },
+    {
+        "id": "55888718c62b5b32",
+        "type": "ui_button",
+        "z": "e768c19cc0da9678",
+        "name": "",
+        "group": "5e97842196ee06b6",
+        "order": 15,
+        "width": 0,
+        "height": 0,
+        "passthru": false,
+        "label": "Forward",
+        "tooltip": "",
+        "color": "",
+        "bgcolor": "",
+        "className": "",
+        "icon": "",
+        "payload": "",
+        "payloadType": "date",
+        "topic": "topic",
+        "topicType": "msg",
+        "x": 180,
+        "y": 1100,
+        "wires": [
+            [
+                "d268e25e6cafab5a"
+            ]
+        ]
+    },
+    {
+        "id": "ca5a3bbce0e0be0b",
+        "type": "ui_button",
+        "z": "e768c19cc0da9678",
+        "name": "",
+        "group": "5e97842196ee06b6",
+        "order": 16,
+        "width": 0,
+        "height": 0,
+        "passthru": false,
+        "label": "Back",
+        "tooltip": "",
+        "color": "",
+        "bgcolor": "",
+        "className": "",
+        "icon": "",
+        "payload": "",
+        "payloadType": "date",
+        "topic": "topic",
+        "topicType": "msg",
+        "x": 190,
+        "y": 1180,
+        "wires": [
+            [
+                "68c84c8092535827"
+            ]
+        ]
+    },
+    {
+        "id": "0e1dbf4e7af42d83",
+        "type": "ui_button",
+        "z": "e768c19cc0da9678",
+        "name": "",
+        "group": "5e97842196ee06b6",
+        "order": 14,
+        "width": 0,
+        "height": 0,
+        "passthru": false,
+        "label": "Left",
+        "tooltip": "",
+        "color": "",
+        "bgcolor": "",
+        "className": "",
+        "icon": "",
+        "payload": "",
+        "payloadType": "date",
+        "topic": "topic",
+        "topicType": "msg",
+        "x": 190,
+        "y": 1260,
+        "wires": [
+            [
+                "21bd06a3d3d57302"
+            ]
+        ]
+    },
+    {
+        "id": "bf1d420bf352b5d0",
+        "type": "ui_button",
+        "z": "e768c19cc0da9678",
+        "name": "",
+        "group": "5e97842196ee06b6",
+        "order": 17,
+        "width": 0,
+        "height": 0,
+        "passthru": false,
+        "label": "Up",
+        "tooltip": "",
+        "color": "",
+        "bgcolor": "",
+        "className": "",
+        "icon": "",
+        "payload": "",
+        "payloadType": "date",
+        "topic": "topic",
+        "topicType": "msg",
+        "x": 190,
+        "y": 1420,
+        "wires": [
+            [
+                "90a64faec87d3acd"
+            ]
+        ]
+    },
+    {
+        "id": "d246496f9070d60a",
+        "type": "ui_button",
+        "z": "e768c19cc0da9678",
+        "name": "",
+        "group": "5e97842196ee06b6",
+        "order": 18,
+        "width": 0,
+        "height": 0,
+        "passthru": false,
+        "label": "Down",
+        "tooltip": "",
+        "color": "",
+        "bgcolor": "",
+        "className": "",
+        "icon": "",
+        "payload": "",
+        "payloadType": "date",
+        "topic": "topic",
+        "topicType": "msg",
+        "x": 190,
+        "y": 1500,
+        "wires": [
+            [
+                "4f844fa7986fa111"
+            ]
+        ]
+    },
+    {
+        "id": "2f5163c8cd3127a5",
+        "type": "inject",
+        "z": "e768c19cc0da9678",
+        "name": "Start offboard control loop",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 650,
+        "y": 1040,
+        "wires": [
+            [
+                "4ee3b6561e7b3b57"
+            ]
+        ]
+    },
+    {
+        "id": "e33a503624bdc29f",
+        "type": "delay",
+        "z": "e768c19cc0da9678",
+        "name": "",
+        "pauseType": "delay",
+        "timeout": "100",
+        "timeoutUnits": "milliseconds",
+        "rate": "1",
+        "nbRateUnits": "1",
+        "rateUnits": "second",
+        "randomFirst": "1",
+        "randomLast": "5",
+        "randomUnits": "seconds",
+        "drop": false,
+        "allowrate": false,
+        "outputs": 1,
+        "x": 830,
+        "y": 1320,
+        "wires": [
+            [
+                "4ee3b6561e7b3b57"
+            ]
+        ]
+    },
+    {
+        "id": "1ff249ba4a85b00b",
+        "type": "comment",
+        "z": "e768c19cc0da9678",
+        "name": "Send offboard setpoints continously at 10Hz",
+        "info": "",
+        "x": 230,
+        "y": 960,
+        "wires": []
+    },
+    {
+        "id": "5cccfbcca625d925",
+        "type": "comment",
+        "z": "e768c19cc0da9678",
+        "name": "Send offboard setpoints one time (docs say we can do one time....need to verify)",
+        "info": "",
+        "x": 360,
+        "y": 1620,
+        "wires": []
+    },
+    {
+        "id": "9c0ac909dd06707e",
+        "type": "inject",
+        "z": "e768c19cc0da9678",
+        "name": "",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 100,
+        "y": 1680,
+        "wires": [
+            [
+                "dd4f2eee2d25fae9"
+            ]
+        ]
+    },
+    {
+        "id": "caf98a4707675515",
+        "type": "inject",
+        "z": "e768c19cc0da9678",
+        "name": "",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 100,
+        "y": 1740,
+        "wires": [
+            [
+                "4f06bc67a9354850"
+            ]
+        ]
+    },
+    {
+        "id": "cd5bfa83b6059c59",
+        "type": "inject",
+        "z": "e768c19cc0da9678",
+        "name": "",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 100,
+        "y": 1800,
+        "wires": [
+            [
+                "ad0fc481928caf4f"
+            ]
+        ]
+    },
+    {
+        "id": "319e6e6d7e7f690c",
+        "type": "inject",
+        "z": "e768c19cc0da9678",
+        "name": "",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 100,
+        "y": 1860,
+        "wires": [
+            [
+                "05de19cc14adc2b6"
+            ]
+        ]
+    },
+    {
+        "id": "ee4799da24ad9b25",
+        "type": "inject",
+        "z": "e768c19cc0da9678",
+        "name": "",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 100,
+        "y": 1920,
+        "wires": [
+            [
+                "11026dfc1cd09029"
+            ]
+        ]
+    },
+    {
+        "id": "28ad59c9d9acf177",
+        "type": "inject",
+        "z": "e768c19cc0da9678",
+        "name": "",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 100,
+        "y": 1980,
+        "wires": [
+            [
+                "2be381e5f550a017"
+            ]
+        ]
+    },
+    {
+        "id": "cff2ecd4ef265a01",
+        "type": "inject",
+        "z": "e768c19cc0da9678",
+        "name": "",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 100,
+        "y": 2040,
+        "wires": [
+            [
+                "e7f8c4395b1d66b5"
+            ]
+        ]
+    },
+    {
+        "id": "b2a8e3f87a509c26",
+        "type": "ros2-service-call",
+        "z": "6fe657fb81fc95dd",
+        "server": "27129f80a96ce509",
+        "x": 1180,
+        "y": 580,
+        "wires": [
+            [
+                "bf3503ed327d1e7d",
+                "108712d3a6681a1b"
+            ]
+        ]
+    },
+    {
+        "id": "658feb1ef2a39742",
+        "type": "ros2-subscribe",
+        "z": "6fe657fb81fc95dd",
+        "server": "27129f80a96ce509",
+        "topicname": "/dexi/gpio_input_22",
+        "messagetype": "std_msgs/msg/Bool",
+        "x": 130,
+        "y": 420,
+        "wires": [
+            [
+                "bbcc1ed99243f626"
+            ]
+        ]
+    },
+    {
+        "id": "af9624919a1b3582",
+        "type": "change",
+        "z": "6fe657fb81fc95dd",
+        "name": "",
+        "rules": [
+            {
+                "t": "set",
+                "p": "payload",
+                "pt": "msg",
+                "to": "payload.data",
+                "tot": "msg"
+            }
+        ],
+        "action": "",
+        "property": "",
+        "from": "",
+        "to": "",
+        "reg": false,
+        "x": 360,
+        "y": 460,
+        "wires": [
+            [
+                "eb6dda84f6eda544",
+                "4581b25ed72a3f10"
+            ]
+        ]
+    },
+    {
+        "id": "eb6dda84f6eda544",
+        "type": "ui_led",
+        "z": "6fe657fb81fc95dd",
+        "order": 3,
+        "group": "4166ed8cf4b1e7d4",
+        "width": 6,
+        "height": 5,
+        "label": "",
+        "labelPlacement": "left",
+        "labelAlignment": "left",
+        "colorForValue": [
+            {
+                "color": "#ff0000",
+                "value": "false",
+                "valueType": "bool"
+            },
+            {
+                "color": "#008000",
+                "value": "true",
+                "valueType": "bool"
+            }
+        ],
+        "allowColorForValueInMessage": false,
+        "shape": "circle",
+        "showGlow": true,
+        "name": "",
+        "x": 470,
+        "y": 400,
+        "wires": []
+    },
+    {
+        "id": "0543bde3e74d88a0",
+        "type": "led",
+        "z": "6fe657fb81fc95dd",
+        "name": "White LED",
+        "color": "white",
+        "x": 830,
+        "y": 400,
+        "wires": [
+            [
+                "b2a8e3f87a509c26"
+            ]
+        ]
+    },
+    {
+        "id": "4581b25ed72a3f10",
+        "type": "switch",
+        "z": "6fe657fb81fc95dd",
+        "name": "toggle white",
+        "property": "payload",
+        "propertyType": "msg",
+        "rules": [
+            {
+                "t": "true"
+            }
+        ],
+        "checkall": "true",
+        "repair": false,
+        "outputs": 1,
+        "x": 570,
+        "y": 480,
+        "wires": [
+            [
+                "0543bde3e74d88a0",
+                "0ff4f35e8cb0bbea"
+            ]
+        ]
+    },
+    {
+        "id": "c6b9086dbb472900",
+        "type": "led",
+        "z": "6fe657fb81fc95dd",
+        "name": "Black LED (off)",
+        "color": "black",
+        "x": 1020,
+        "y": 280,
+        "wires": [
+            [
+                "d1a33d93bc76c389"
+            ]
+        ]
+    },
+    {
+        "id": "9d2d8060d837691b",
+        "type": "ros2-subscribe",
+        "z": "6fe657fb81fc95dd",
+        "server": "27129f80a96ce509",
+        "topicname": "/detections",
+        "messagetype": "apriltag_msgs/msg/AprilTagDetectionArray",
+        "x": 120,
+        "y": 800,
+        "wires": [
+            [
+                "2414f9d3f6e4223b"
+            ]
+        ]
+    },
+    {
+        "id": "2bf0733819afc97a",
+        "type": "function",
+        "z": "6fe657fb81fc95dd",
+        "name": "get april tag id",
+        "func": "if (msg.payload.detections.length > 0) {\n    msg.payload = msg.payload.detections[0].id\n    flow.set(\"april_tag_detected\", true)\n} else {\n    msg.payload = \"None\"\n}\n\nreturn msg",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 360,
+        "y": 800,
+        "wires": [
+            [
+                "263c22771723c3b4",
+                "a94951e69f6804d8"
+            ]
+        ]
+    },
+    {
+        "id": "263c22771723c3b4",
+        "type": "switch",
+        "z": "6fe657fb81fc95dd",
+        "name": "set led color",
+        "property": "payload",
+        "propertyType": "msg",
+        "rules": [
+            {
+                "t": "eq",
+                "v": "1",
+                "vt": "num"
+            },
+            {
+                "t": "eq",
+                "v": "2",
+                "vt": "num"
+            },
+            {
+                "t": "eq",
+                "v": "3",
+                "vt": "num"
+            }
+        ],
+        "checkall": "true",
+        "repair": false,
+        "outputs": 3,
+        "x": 550,
+        "y": 880,
+        "wires": [
+            [
+                "be2c892197ca3898"
+            ],
+            [
+                "f819e55ec4b66bac"
+            ],
+            [
+                "94c5301511da52db"
+            ]
+        ]
+    },
+    {
+        "id": "7d43fd5f8bd9c45c",
+        "type": "inject",
+        "z": "6fe657fb81fc95dd",
+        "name": "black",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 830,
+        "y": 280,
+        "wires": [
+            [
+                "c6b9086dbb472900"
+            ]
+        ]
+    },
+    {
+        "id": "4943df094ae6b8c7",
+        "type": "inject",
+        "z": "6fe657fb81fc95dd",
+        "name": "white",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 590,
+        "y": 340,
+        "wires": [
+            [
+                "0543bde3e74d88a0"
+            ]
+        ]
+    },
+    {
+        "id": "be2c892197ca3898",
+        "type": "led",
+        "z": "6fe657fb81fc95dd",
+        "name": "Red LED",
+        "color": "red",
+        "x": 880,
+        "y": 840,
+        "wires": [
+            [
+                "b2a8e3f87a509c26"
+            ]
+        ]
+    },
+    {
+        "id": "f819e55ec4b66bac",
+        "type": "led",
+        "z": "6fe657fb81fc95dd",
+        "name": "Blue LED",
+        "color": "blue",
+        "x": 880,
+        "y": 900,
+        "wires": [
+            [
+                "b2a8e3f87a509c26"
+            ]
+        ]
+    },
+    {
+        "id": "94c5301511da52db",
+        "type": "led",
+        "z": "6fe657fb81fc95dd",
+        "name": "Yellow LED",
+        "color": "yellow",
+        "x": 890,
+        "y": 960,
+        "wires": [
+            [
+                "b2a8e3f87a509c26"
+            ]
+        ]
+    },
+    {
+        "id": "2414f9d3f6e4223b",
+        "type": "delay",
+        "z": "6fe657fb81fc95dd",
+        "name": "",
+        "pauseType": "rate",
+        "timeout": "5",
+        "timeoutUnits": "seconds",
+        "rate": "1",
+        "nbRateUnits": "1",
+        "rateUnits": "second",
+        "randomFirst": "1",
+        "randomLast": "5",
+        "randomUnits": "seconds",
+        "drop": true,
+        "allowrate": false,
+        "outputs": 1,
+        "x": 150,
+        "y": 920,
+        "wires": [
+            [
+                "790290dee15b5052"
+            ]
+        ]
+    },
+    {
+        "id": "a94951e69f6804d8",
+        "type": "ui_text",
+        "z": "6fe657fb81fc95dd",
+        "group": "4166ed8cf4b1e7d4",
+        "order": 13,
+        "width": 0,
+        "height": 0,
+        "name": "",
+        "label": "April Tag ID",
+        "format": "{{msg.payload}}",
+        "layout": "row-spread",
+        "className": "",
+        "style": false,
+        "font": "",
+        "fontSize": 16,
+        "color": "#000000",
+        "x": 610,
+        "y": 760,
+        "wires": []
+    },
+    {
+        "id": "6681b507c333bbd7",
+        "type": "comment",
+        "z": "6fe657fb81fc95dd",
+        "name": "April Tag detection logic",
+        "info": "",
+        "x": 160,
+        "y": 700,
+        "wires": []
+    },
+    {
+        "id": "0d0de2296a5bcb2a",
+        "type": "comment",
+        "z": "6fe657fb81fc95dd",
+        "name": "Infrared Beam detection logic",
+        "info": "",
+        "x": 160,
+        "y": 320,
+        "wires": []
+    },
+    {
+        "id": "0ff4f35e8cb0bbea",
+        "type": "change",
+        "z": "6fe657fb81fc95dd",
+        "name": "beam detected true",
+        "rules": [
+            {
+                "t": "set",
+                "p": "beam_detected",
+                "pt": "flow",
+                "to": "true",
+                "tot": "bool"
+            }
+        ],
+        "action": "",
+        "property": "",
+        "from": "",
+        "to": "",
+        "reg": false,
+        "x": 890,
+        "y": 480,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "92b68e1b6ee8c07d",
+        "type": "comment",
+        "z": "6fe657fb81fc95dd",
+        "name": "IR beam must be detected first",
+        "info": "",
+        "x": 190,
+        "y": 60,
+        "wires": []
+    },
+    {
+        "id": "e2647594e160d017",
+        "type": "comment",
+        "z": "6fe657fb81fc95dd",
+        "name": "Set global variable and go into april tag detection mode for 5 seconds",
+        "info": "",
+        "x": 630,
+        "y": 160,
+        "wires": []
+    },
+    {
+        "id": "b4960165480cec74",
+        "type": "function",
+        "z": "6fe657fb81fc95dd",
+        "name": "initialize global vars",
+        "func": "",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "flow.set(\"beam_detected\", false)\nflow.set(\"april_tag_detected\", false)\n",
+        "finalize": "",
+        "libs": [],
+        "x": 150,
+        "y": 200,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "108712d3a6681a1b",
+        "type": "delay",
+        "z": "6fe657fb81fc95dd",
+        "name": "",
+        "pauseType": "delay",
+        "timeout": "10",
+        "timeoutUnits": "seconds",
+        "rate": "1",
+        "nbRateUnits": "1",
+        "rateUnits": "second",
+        "randomFirst": "1",
+        "randomLast": "5",
+        "randomUnits": "seconds",
+        "drop": false,
+        "allowrate": false,
+        "outputs": 1,
+        "x": 1380,
+        "y": 580,
+        "wires": [
+            [
+                "f029b596f71c92c6",
+                "c6b9086dbb472900"
+            ]
+        ]
+    },
+    {
+        "id": "dba3d2e7d18df143",
+        "type": "inject",
+        "z": "6fe657fb81fc95dd",
+        "name": "",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 680,
+        "y": 1040,
+        "wires": [
+            [
+                "94c5301511da52db"
+            ]
+        ]
+    },
+    {
+        "id": "bbcc1ed99243f626",
+        "type": "function",
+        "z": "6fe657fb81fc95dd",
+        "name": "check beam and april tag variables",
+        "func": "if (flow.get(\"beam_detected\") == false && flow.get(\"april_tag_detected\") == false) {\n    return msg\n}",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 300,
+        "y": 600,
+        "wires": [
+            [
+                "af9624919a1b3582"
+            ]
+        ]
+    },
+    {
+        "id": "bf3503ed327d1e7d",
+        "type": "debug",
+        "z": "6fe657fb81fc95dd",
+        "name": "debug 6",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "false",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 1420,
+        "y": 760,
+        "wires": []
+    },
+    {
+        "id": "f029b596f71c92c6",
+        "type": "function",
+        "z": "6fe657fb81fc95dd",
+        "name": "reset flow vars",
+        "func": "flow.set(\"beam_detected\", false)\nflow.set(\"april_tag_detected\", false)\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1620,
+        "y": 580,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "25fe1833b6c28945",
+        "type": "comment",
+        "z": "6fe657fb81fc95dd",
+        "name": "IR beam must be detected first",
+        "info": "",
+        "x": 190,
+        "y": 120,
+        "wires": []
+    },
+    {
+        "id": "790290dee15b5052",
+        "type": "function",
+        "z": "6fe657fb81fc95dd",
+        "name": "beam is detected so proceed",
+        "func": "if (flow.get(\"beam_detected\")) {\n    return msg\n}",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 360,
+        "y": 1040,
+        "wires": [
+            [
+                "2bf0733819afc97a"
+            ]
+        ]
+    },
+    {
+        "id": "437f1ee8eb899041",
+        "type": "inject",
+        "z": "6fe657fb81fc95dd",
+        "name": "",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 120,
+        "y": 1140,
+        "wires": [
+            [
+                "f61fb237ec372e64"
+            ]
+        ]
+    },
+    {
+        "id": "f61fb237ec372e64",
+        "type": "function",
+        "z": "6fe657fb81fc95dd",
+        "name": "print flow vars",
+        "func": "flow.keys().forEach((key) => {\n    console.log(`${key} - ${flow.get(key)}`)\n})",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 340,
+        "y": 1160,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "de5180721d017b10",
+        "type": "comment",
+        "z": "6fe657fb81fc95dd",
+        "name": "turn led off",
+        "info": "",
+        "x": 840,
+        "y": 240,
+        "wires": []
+    },
+    {
+        "id": "d1a33d93bc76c389",
+        "type": "ros2-service-call",
+        "z": "6fe657fb81fc95dd",
+        "server": "27129f80a96ce509",
+        "x": 1240,
+        "y": 280,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "76e775c3a1751abd",
+        "type": "write-gpio",
+        "z": "8c0ec1ac3b0c99c6",
+        "pinnumber": "21",
+        "pinstate": "true",
+        "stampheader": false,
+        "x": 420,
+        "y": 160,
+        "wires": [
+            [
+                "6d1ac3d7be3eb4e8"
+            ]
+        ]
+    },
+    {
+        "id": "e7825f628b2f869e",
+        "type": "inject",
+        "z": "8c0ec1ac3b0c99c6",
+        "name": "laser on",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 250,
+        "y": 160,
+        "wires": [
+            [
+                "76e775c3a1751abd"
+            ]
+        ]
+    },
+    {
+        "id": "e02e5ed7d4735d41",
+        "type": "ros2-service-call",
+        "z": "8c0ec1ac3b0c99c6",
+        "server": "27129f80a96ce509",
+        "x": 900,
+        "y": 300,
+        "wires": [
+            [
+                "4e9a60214fc4557f",
+                "1d02d7bb6a41d093"
+            ]
+        ]
+    },
+    {
+        "id": "4a2a5d0b92fe99c6",
+        "type": "inject",
+        "z": "8c0ec1ac3b0c99c6",
+        "name": "laser off",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 250,
+        "y": 240,
+        "wires": [
+            [
+                "58e910af587094bd"
+            ]
+        ]
+    },
+    {
+        "id": "58e910af587094bd",
+        "type": "write-gpio",
+        "z": "8c0ec1ac3b0c99c6",
+        "pinnumber": "21",
+        "pinstate": "false",
+        "stampheader": false,
+        "x": 400,
+        "y": 240,
+        "wires": [
+            [
+                "6d1ac3d7be3eb4e8"
+            ]
+        ]
+    },
+    {
+        "id": "4e9a60214fc4557f",
+        "type": "delay",
+        "z": "8c0ec1ac3b0c99c6",
+        "name": "",
+        "pauseType": "delay",
+        "timeout": "200",
+        "timeoutUnits": "milliseconds",
+        "rate": "1",
+        "nbRateUnits": "1",
+        "rateUnits": "second",
+        "randomFirst": "1",
+        "randomLast": "5",
+        "randomUnits": "seconds",
+        "drop": false,
+        "allowrate": false,
+        "outputs": 1,
+        "x": 530,
+        "y": 620,
+        "wires": [
+            [
+                "7773f62dd1fa9b02"
+            ]
+        ]
+    },
+    {
+        "id": "2c6b2904b3fc7d64",
+        "type": "switch",
+        "z": "8c0ec1ac3b0c99c6",
+        "name": "",
+        "property": "status",
+        "propertyType": "flow",
+        "rules": [
+            {
+                "t": "true"
+            },
+            {
+                "t": "false"
+            }
+        ],
+        "checkall": "true",
+        "repair": false,
+        "outputs": 2,
+        "x": 450,
+        "y": 380,
+        "wires": [
+            [
+                "af28ada7cb068285"
+            ],
+            [
+                "bc546e1bc590790a"
+            ]
+        ]
+    },
+    {
+        "id": "7773f62dd1fa9b02",
+        "type": "function",
+        "z": "8c0ec1ac3b0c99c6",
+        "name": "function 1",
+        "func": "flow.set(\"status\", !flow.get(\"status\"))\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "// Code added here will be run once\n// whenever the node is started.\nflow.set(\"status\", true)",
+        "finalize": "",
+        "libs": [],
+        "x": 280,
+        "y": 380,
+        "wires": [
+            [
+                "2c6b2904b3fc7d64"
+            ]
+        ]
+    },
+    {
+        "id": "4922594b111975ee",
+        "type": "inject",
+        "z": "8c0ec1ac3b0c99c6",
+        "name": "pulse laser",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 100,
+        "y": 360,
+        "wires": [
+            [
+                "7773f62dd1fa9b02"
+            ]
+        ]
+    },
+    {
+        "id": "af28ada7cb068285",
+        "type": "write-gpio",
+        "z": "8c0ec1ac3b0c99c6",
+        "pinnumber": "21",
+        "pinstate": "true",
+        "stampheader": false,
+        "x": 640,
+        "y": 340,
+        "wires": [
+            [
+                "e02e5ed7d4735d41"
+            ]
+        ]
+    },
+    {
+        "id": "bc546e1bc590790a",
+        "type": "write-gpio",
+        "z": "8c0ec1ac3b0c99c6",
+        "pinnumber": "21",
+        "pinstate": "false",
+        "stampheader": false,
+        "x": 640,
+        "y": 440,
+        "wires": [
+            [
+                "e02e5ed7d4735d41"
+            ]
+        ]
+    },
+    {
+        "id": "1d02d7bb6a41d093",
+        "type": "debug",
+        "z": "8c0ec1ac3b0c99c6",
+        "name": "debug 7",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "false",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 1140,
+        "y": 380,
+        "wires": []
+    },
+    {
+        "id": "6d1ac3d7be3eb4e8",
+        "type": "ros2-service-call",
+        "z": "8c0ec1ac3b0c99c6",
+        "server": "27129f80a96ce509",
+        "x": 800,
+        "y": 100,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "bf652689701c088b",
+        "type": "ui_button",
+        "z": "8c0ec1ac3b0c99c6",
+        "name": "",
+        "group": "4166ed8cf4b1e7d4",
+        "order": 15,
+        "width": 0,
+        "height": 0,
+        "passthru": false,
+        "label": "laser on",
+        "tooltip": "",
+        "color": "",
+        "bgcolor": "",
+        "className": "",
+        "icon": "",
+        "payload": "",
+        "payloadType": "str",
+        "topic": "topic",
+        "topicType": "msg",
+        "x": 240,
+        "y": 80,
+        "wires": [
+            [
+                "76e775c3a1751abd"
+            ]
+        ]
+    },
+    {
+        "id": "7cde8f60efc5eb65",
+        "type": "ui_button",
+        "z": "8c0ec1ac3b0c99c6",
+        "name": "",
+        "group": "4166ed8cf4b1e7d4",
+        "order": 16,
+        "width": 0,
+        "height": 0,
+        "passthru": false,
+        "label": "laser off",
+        "tooltip": "",
+        "color": "",
+        "bgcolor": "",
+        "className": "",
+        "icon": "",
+        "payload": "",
+        "payloadType": "str",
+        "topic": "topic",
+        "topicType": "msg",
+        "x": 240,
+        "y": 300,
+        "wires": [
+            [
+                "58e910af587094bd"
+            ]
+        ]
+    },
+    {
+        "id": "214b515b3ff88dc5",
+        "type": "ui_button",
+        "z": "8c0ec1ac3b0c99c6",
+        "name": "",
+        "group": "4166ed8cf4b1e7d4",
+        "order": 17,
+        "width": 0,
+        "height": 0,
+        "passthru": false,
+        "label": "fire laser repeatedly",
+        "tooltip": "",
+        "color": "",
+        "bgcolor": "",
+        "className": "",
+        "icon": "",
+        "payload": "",
+        "payloadType": "str",
+        "topic": "topic",
+        "topicType": "msg",
+        "x": 110,
+        "y": 440,
+        "wires": [
+            [
+                "7773f62dd1fa9b02"
+            ]
+        ]
+    },
+    {
+        "id": "d399faf78acce224",
+        "type": "comment",
+        "z": "8c0ec1ac3b0c99c6",
+        "name": "Wiring info: https://github.com/DroneBlocks/dexi/blob/main/docs/gpio.md",
+        "info": "",
+        "x": 300,
+        "y": 40,
+        "wires": []
+    },
+    {
+        "id": "45754681e76a552c",
+        "type": "ros2-subscribe",
+        "z": "9b8e252e10f5581f",
+        "server": "a7544117a7dc1302",
+        "topicname": "/apriltag_detections",
+        "messagetype": "apriltag_msgs/msg/AprilTagDetectionArray",
+        "x": 170,
+        "y": 280,
+        "wires": [
+            [
+                "9e4aa2f2a22523fc"
+            ]
+        ]
+    },
+    {
+        "id": "4d002f4a7d49e561",
+        "type": "comment",
+        "z": "9b8e252e10f5581f",
+        "name": "Example of Detections JSON",
+        "info": "← dashboard\nDEXI Topic Browser\nTopic: /throttled/detections\nType: apriltag_msgs/msg/AprilTagDetectionArray\n\n                \n598 messages received\n\n{\n  \"header\": {\n    \"stamp\": {\n      \"sec\": 1731377157,\n      \"nanosec\": 392096515\n    },\n    \"frame_id\": \"camera\"\n  },\n  \"detections\": [\n    {\n      \"family\": \"tag36h11\",\n      \"id\": 2,\n      \"hamming\": 0,\n      \"goodness\": 0,\n      \"decision_margin\": 136.25657653808594,\n      \"centre\": {\n        \"x\": 177.01496254324468,\n        \"y\": 80.88947796237181\n      },\n      \"corners\": [\n        {\n          \"x\": 106.04138946533205,\n          \"y\": 148.99990844726565\n        },\n        {\n          \"x\": 250.93389892578128,\n          \"y\": 153.67413330078125\n        },\n        {\n          \"x\": 256.6115112304687,\n          \"y\": 4.503931045532202\n        },\n        {\n          \"x\": 98.9219818115234,\n          \"y\": 3.994828701019284\n        }\n      ],\n      \"homography\": [\n        72.85497622699589,\n        7.954270091193748,\n        177.01496254324468,\n        0.18043006012119644,\n        76.82391186534606,\n        80.88947796237181,\n        -0.014905085362846057,\n        0.04236375063345977,\n        1\n      ]\n    }\n  ]\n}\n            \n\n",
+        "x": 320,
+        "y": 240,
+        "wires": []
+    },
+    {
+        "id": "ecddd9f835949699",
+        "type": "ui_text",
+        "z": "9b8e252e10f5581f",
+        "group": "f2794f5d5cd6224f",
+        "order": 5,
+        "width": 0,
+        "height": 0,
+        "name": "",
+        "label": "April Tag Detected:",
+        "format": "{{msg.status}}",
+        "layout": "row-spread",
+        "className": "",
+        "style": false,
+        "font": "",
+        "fontSize": 16,
+        "color": "#000000",
+        "x": 610,
+        "y": 220,
+        "wires": []
+    },
+    {
+        "id": "9e4aa2f2a22523fc",
+        "type": "function",
+        "z": "9b8e252e10f5581f",
+        "name": "get detections",
+        "func": "let detections = msg.payload.detections;\nlet id_to_color = {1:\"red\", 2:\"blue\", 3:\"green\"};\n\nmsg.payload = null;\nmsg.source = \"aprilTagState\";\n\nif (detections.length > 1)\n{\n    msg.status = \"multiple april tags detected\";\n    msg.color = \"black\";\n    return msg;\n}\n\nif (detections.length == 1)\n{\n  msg.status = id_to_color[detections[0].id];\n  msg.color = msg.status;\n  return msg;\n}\n\n\nmsg.status = \"no april tags detected\";\nmsg.color = \"black\";\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 380,
+        "y": 280,
+        "wires": [
+            [
+                "ecddd9f835949699",
+                "ca66964e3f82c5af"
+            ]
+        ]
+    },
+    {
+        "id": "e4c2cd33c2f900a4",
+        "type": "ui_switch",
+        "z": "9b8e252e10f5581f",
+        "name": "April Tag Scanner Toggle Switch",
+        "label": "Enable April Tag Scanning",
+        "tooltip": "",
+        "group": "f2794f5d5cd6224f",
+        "order": 4,
+        "width": 0,
+        "height": 0,
+        "passthru": false,
+        "decouple": "false",
+        "topic": "payload",
+        "topicType": "msg",
+        "style": "",
+        "onvalue": "true",
+        "onvalueType": "bool",
+        "onicon": "",
+        "oncolor": "",
+        "offvalue": "false",
+        "offvalueType": "bool",
+        "officon": "",
+        "offcolor": "",
+        "animate": false,
+        "className": "",
+        "x": 210,
+        "y": 380,
+        "wires": [
+            [
+                "a9f1a88e0c680ace"
+            ]
+        ]
+    },
+    {
+        "id": "a9f1a88e0c680ace",
+        "type": "change",
+        "z": "9b8e252e10f5581f",
+        "name": "",
+        "rules": [
+            {
+                "t": "set",
+                "p": "aprilTagToggle",
+                "pt": "flow",
+                "to": "payload",
+                "tot": "msg"
+            }
+        ],
+        "action": "",
+        "property": "",
+        "from": "",
+        "to": "",
+        "reg": false,
+        "x": 520,
+        "y": 380,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "ca66964e3f82c5af",
+        "type": "switch",
+        "z": "9b8e252e10f5581f",
+        "name": "if enabled",
+        "property": "aprilTagToggle",
+        "propertyType": "flow",
+        "rules": [
+            {
+                "t": "true"
+            }
+        ],
+        "checkall": "true",
+        "repair": false,
+        "outputs": 1,
+        "x": 580,
+        "y": 280,
+        "wires": [
+            [
+                "04196fe8d5b3a063"
+            ]
+        ]
+    },
+    {
+        "id": "c6003a53702cb5e1",
+        "type": "comment",
+        "z": "9b8e252e10f5581f",
+        "name": "Example of YOLO JSON",
+        "info": "{\n  \"header\": {\n    \"stamp\": {\n      \"sec\": 1750951868,\n      \"nanosec\": 786029683\n    },\n    \"frame_id\": \"camera\"\n  },\n  \"detections\": [\n    {\n      \"class_name\": \"laptop\",\n      \"confidence\": 0.7322394847869873,\n      \"bbox\": [\n        0.20510835945606232,\n        0.4115487337112427,\n        0.7838629484176636,\n        0.9984555244445801\n      ]\n    }\n  ],\n  \"timestamp\": 1750951869.0465155\n}",
+        "x": 470,
+        "y": 520,
+        "wires": []
+    },
+    {
+        "id": "50822183a9b927ff",
+        "type": "ros2-subscribe",
+        "z": "9b8e252e10f5581f",
+        "server": "a7544117a7dc1302",
+        "topicname": "/yolo_detections",
+        "messagetype": "apriltag_msgs/msg/AprilTagDetectionArray",
+        "x": 180,
+        "y": 560,
+        "wires": [
+            [
+                "c5feef7a8f8cce19"
+            ]
+        ]
+    },
+    {
+        "id": "ce33758ab4c0a028",
+        "type": "ui_switch",
+        "z": "9b8e252e10f5581f",
+        "name": "YOLO Scanner Toggle Switch",
+        "label": "Enable YOLO Scanning",
+        "tooltip": "",
+        "group": "f2794f5d5cd6224f",
+        "order": 6,
+        "width": 0,
+        "height": 0,
+        "passthru": false,
+        "decouple": "false",
+        "topic": "payload",
+        "topicType": "msg",
+        "style": "",
+        "onvalue": "true",
+        "onvalueType": "bool",
+        "onicon": "",
+        "oncolor": "",
+        "offvalue": "false",
+        "offvalueType": "bool",
+        "officon": "",
+        "offcolor": "",
+        "animate": false,
+        "className": "",
+        "x": 230,
+        "y": 640,
+        "wires": [
+            [
+                "b76a388f987b81b7"
+            ]
+        ]
+    },
+    {
+        "id": "b76a388f987b81b7",
+        "type": "change",
+        "z": "9b8e252e10f5581f",
+        "name": "",
+        "rules": [
+            {
+                "t": "set",
+                "p": "yoloToggle",
+                "pt": "flow",
+                "to": "payload",
+                "tot": "msg"
+            }
+        ],
+        "action": "",
+        "property": "",
+        "from": "",
+        "to": "",
+        "reg": false,
+        "x": 530,
+        "y": 640,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "f2f50a0b0bda0333",
+        "type": "switch",
+        "z": "9b8e252e10f5581f",
+        "name": "if enabled",
+        "property": "yoloToggle",
+        "propertyType": "flow",
+        "rules": [
+            {
+                "t": "true"
+            }
+        ],
+        "checkall": "true",
+        "repair": false,
+        "outputs": 1,
+        "x": 580,
+        "y": 560,
+        "wires": [
+            [
+                "708104b53263276e",
+                "9872ad0b54b6b374"
+            ]
+        ]
+    },
+    {
+        "id": "c5feef7a8f8cce19",
+        "type": "function",
+        "z": "9b8e252e10f5581f",
+        "name": "get detections",
+        "func": "let detections = msg.payload.detections;\nlet detectionCount = detections.length;\nlet highestConfidence = 0;\nlet bestClass = \"\";\nlet validClassNames = [\"truck\", \"car\", \"motorcycle\", \"cat\", \"bird\", \"dog\"];\nlet class_to_color = {\n    \"truck\": \"blue\",\n    \"car\": \"red\",\n    \"motorcycle\": \"green\",\n    \"cat\": \"blue\",\n    \"bird\": \"green\",\n    \"dog\": \"red\",\n}\n\n//loop through detectionss\nfor (let i = 0; i < detectionCount; i++)\n{\n    let detection = detections[i];\n\n    //if new highest confidence that is a valid class\n    if (detection.confidence > highestConfidence && validClassNames.indexOf(detection.class_name) > -1)\n    {\n        bestClass = detection.class_name;\n        highestConfidence = detection.confidence;\n    }\n};\n\n\n//save on message size\nmsg.payload = \"\";\nmsg.source = \"yoloState\";\n\n//if no classes found\nif (bestClass === \"\") {\n    msg.status = \"No valid objects detected\";\n    msg.color = \"black\";\n    return msg;\n}\n\n//if classes found, but confidence below threshold\nif (highestConfidence < flow.get(\"yoloThreshold\")) {\n    msg.status = `Not confident enough to activate: ${bestClass} (${Math.round(highestConfidence * 100)}% Confident)`;\n    msg.color = \"black\";\n    return msg;\n}\n\n\nmsg.status = `Detected: ${bestClass} (${Math.round(highestConfidence * 100)}% Confident)`;\nmsg.color = class_to_color[bestClass];\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 400,
+        "y": 560,
+        "wires": [
+            [
+                "0e60091d1db03237",
+                "f2f50a0b0bda0333"
+            ]
+        ]
+    },
+    {
+        "id": "0e60091d1db03237",
+        "type": "ui_text",
+        "z": "9b8e252e10f5581f",
+        "group": "f2794f5d5cd6224f",
+        "order": 7,
+        "width": 0,
+        "height": 0,
+        "name": "Animal/Vehicle Detected:",
+        "label": "Last Animal/Vehicle Detected:",
+        "format": "{{msg.status}}",
+        "layout": "row-spread",
+        "className": "",
+        "style": false,
+        "font": "",
+        "fontSize": 16,
+        "color": "#000000",
+        "x": 890,
+        "y": 680,
+        "wires": []
+    },
+    {
+        "id": "4433959445d1cfb9",
+        "type": "ui_slider",
+        "z": "9b8e252e10f5581f",
+        "name": "Confidence Threshold",
+        "label": "Confidence Threshold",
+        "tooltip": "",
+        "group": "f2794f5d5cd6224f",
+        "order": 8,
+        "width": 0,
+        "height": 0,
+        "passthru": true,
+        "outs": "all",
+        "topic": "topic",
+        "topicType": "msg",
+        "min": 0,
+        "max": "100",
+        "step": 1,
+        "className": "",
+        "x": 260,
+        "y": 760,
+        "wires": [
+            [
+                "333ef22319a14bd3",
+                "8967a7c29bce0341"
+            ]
+        ]
+    },
+    {
+        "id": "333ef22319a14bd3",
+        "type": "ui_gauge",
+        "z": "9b8e252e10f5581f",
+        "name": "YOLO Threshold Gauge",
+        "group": "f2794f5d5cd6224f",
+        "order": 9,
+        "width": "0",
+        "height": "0",
+        "gtype": "gage",
+        "title": "YOLO Confidence Threshold",
+        "label": "%",
+        "format": "{{value}}",
+        "min": 0,
+        "max": "100",
+        "colors": [
+            "#00b500",
+            "#e6e600",
+            "#ca3838"
+        ],
+        "seg1": "",
+        "seg2": "",
+        "diff": false,
+        "className": "",
+        "x": 550,
+        "y": 820,
+        "wires": []
+    },
+    {
+        "id": "708104b53263276e",
+        "type": "delay",
+        "z": "9b8e252e10f5581f",
+        "name": "",
+        "pauseType": "delay",
+        "timeout": "11",
+        "timeoutUnits": "seconds",
+        "rate": "1",
+        "nbRateUnits": "1",
+        "rateUnits": "second",
+        "randomFirst": "1",
+        "randomLast": "5",
+        "randomUnits": "seconds",
+        "drop": false,
+        "allowrate": false,
+        "outputs": 1,
+        "x": 760,
+        "y": 620,
+        "wires": [
+            [
+                "7f1d564625e25d20"
+            ]
+        ]
+    },
+    {
+        "id": "aff2948285a689d4",
+        "type": "link out",
+        "z": "9b8e252e10f5581f",
+        "name": "April Tag Link to led controller",
+        "mode": "link",
+        "links": [
+            "bd0df0668ccce303"
+        ],
+        "x": 995,
+        "y": 280,
+        "wires": []
+    },
+    {
+        "id": "28e8bdabc248bf5b",
+        "type": "link out",
+        "z": "9b8e252e10f5581f",
+        "name": "Yolo link to LED controller",
+        "mode": "link",
+        "links": [
+            "3b298570f6a80e3a"
+        ],
+        "x": 1305,
+        "y": 560,
+        "wires": []
+    },
+    {
+        "id": "2e699353fe8c7077",
+        "type": "comment",
+        "z": "9b8e252e10f5581f",
+        "name": "custom debugging",
+        "info": "",
+        "x": 470,
+        "y": 80,
+        "wires": []
+    },
+    {
+        "id": "9e9a22e5fb75c3d1",
+        "type": "function",
+        "z": "9b8e252e10f5581f",
+        "name": "DONT DELETE: initialize flow variables + show all flow variables",
+        "func": "let keys = flow.keys();\nmsg.payload = {};\n\nfor (let index = 0; index < keys.length; index++) {\n    const key = keys[index];\n    msg.payload[key] = flow.get(key);\n}\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "// Code added here will be run once\n// whenever the node is started.\nflow.set(\"yoloThreshold\", 0.3);\nflow.set(\"yoloToggle\", false);\nflow.set(\"aprilTagToggle\", false);\nflow.set(\"previousYoloColor\", \"black\");\nflow.set(\"previousAprilTagColor\", \"black\");",
+        "finalize": "",
+        "libs": [],
+        "x": 470,
+        "y": 120,
+        "wires": [
+            [
+                "ca02fddd09873a12"
+            ]
+        ]
+    },
+    {
+        "id": "ca02fddd09873a12",
+        "type": "debug",
+        "z": "9b8e252e10f5581f",
+        "name": "flow vars debug",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "payload",
+        "targetType": "msg",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 800,
+        "y": 120,
+        "wires": []
+    },
+    {
+        "id": "4d86942df50e8d3e",
+        "type": "inject",
+        "z": "9b8e252e10f5581f",
+        "name": "",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 140,
+        "y": 120,
+        "wires": [
+            [
+                "9e9a22e5fb75c3d1"
+            ]
+        ]
+    },
+    {
+        "id": "04196fe8d5b3a063",
+        "type": "switch",
+        "z": "9b8e252e10f5581f",
+        "name": "avoid repeat messages",
+        "property": "color",
+        "propertyType": "msg",
+        "rules": [
+            {
+                "t": "neq",
+                "v": "previousAprilTagColor",
+                "vt": "flow"
+            }
+        ],
+        "checkall": "true",
+        "repair": false,
+        "outputs": 1,
+        "x": 810,
+        "y": 280,
+        "wires": [
+            [
+                "aff2948285a689d4",
+                "cb610358b6506348"
+            ]
+        ]
+    },
+    {
+        "id": "cb610358b6506348",
+        "type": "change",
+        "z": "9b8e252e10f5581f",
+        "name": "set previous color",
+        "rules": [
+            {
+                "t": "set",
+                "p": "previousAprilTagColor",
+                "pt": "flow",
+                "to": "color",
+                "tot": "msg"
+            }
+        ],
+        "action": "",
+        "property": "",
+        "from": "",
+        "to": "",
+        "reg": false,
+        "x": 1090,
+        "y": 220,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "cbefeca993c7375d",
+        "type": "change",
+        "z": "9b8e252e10f5581f",
+        "name": "set previous color",
+        "rules": [
+            {
+                "t": "set",
+                "p": "previousYoloColor",
+                "pt": "flow",
+                "to": "color",
+                "tot": "msg"
+            }
+        ],
+        "action": "",
+        "property": "",
+        "from": "",
+        "to": "",
+        "reg": false,
+        "x": 1390,
+        "y": 500,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "9872ad0b54b6b374",
+        "type": "switch",
+        "z": "9b8e252e10f5581f",
+        "name": "avoid repeat messages",
+        "property": "color",
+        "propertyType": "msg",
+        "rules": [
+            {
+                "t": "neq",
+                "v": "previousYoloColor",
+                "vt": "flow"
+            }
+        ],
+        "checkall": "true",
+        "repair": false,
+        "outputs": 1,
+        "x": 1150,
+        "y": 560,
+        "wires": [
+            [
+                "cbefeca993c7375d",
+                "28e8bdabc248bf5b",
+                "40e4ebf2a29c22ad"
+            ]
+        ]
+    },
+    {
+        "id": "7f1d564625e25d20",
+        "type": "change",
+        "z": "9b8e252e10f5581f",
+        "name": "Reset to black",
+        "rules": [
+            {
+                "t": "set",
+                "p": "color",
+                "pt": "msg",
+                "to": "black",
+                "tot": "str"
+            },
+            {
+                "t": "set",
+                "p": "status",
+                "pt": "msg",
+                "to": "No valid objects detected",
+                "tot": "str"
+            }
+        ],
+        "action": "",
+        "property": "",
+        "from": "",
+        "to": "",
+        "reg": false,
+        "x": 920,
+        "y": 620,
+        "wires": [
+            [
+                "9872ad0b54b6b374",
+                "0e60091d1db03237"
+            ]
+        ]
+    },
+    {
+        "id": "8967a7c29bce0341",
+        "type": "function",
+        "z": "9b8e252e10f5581f",
+        "name": "set threshold",
+        "func": "var threshold = msg.payload\nflow.set(\"yoloThreshold\", threshold / 100);",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 510,
+        "y": 760,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "40e4ebf2a29c22ad",
+        "type": "debug",
+        "z": "9b8e252e10f5581f",
+        "name": "debug 3",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "true",
+        "targetType": "full",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 1360,
+        "y": 640,
+        "wires": []
+    },
+    {
+        "id": "c1ecf60c141a2a56",
+        "type": "switch",
+        "z": "4b287ca4272a90f1",
+        "name": "",
+        "property": "led_loop_state",
+        "propertyType": "flow",
+        "rules": [
+            {
+                "t": "false"
+            },
+            {
+                "t": "true"
+            }
+        ],
+        "checkall": "false",
+        "repair": false,
+        "outputs": 2,
+        "x": 1230,
+        "y": 360,
+        "wires": [
+            [
+                "bf523d7ff0ca3793"
+            ],
+            [
+                "30fa0f779b2719d4"
+            ]
+        ]
+    },
+    {
+        "id": "25ca240f917f4b37",
+        "type": "ros2-service-call",
+        "z": "4b287ca4272a90f1",
+        "server": "c45719da597860cb",
+        "x": 2240,
+        "y": 240,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "3d48c040f0a69db1",
+        "type": "led",
+        "z": "4b287ca4272a90f1",
+        "name": "LED Off",
+        "color": "black",
+        "x": 1860,
+        "y": 240,
+        "wires": [
+            [
+                "356250d1e4a8796a"
+            ]
+        ]
+    },
+    {
+        "id": "598b032272a7e640",
+        "type": "delay",
+        "z": "4b287ca4272a90f1",
+        "name": "Delay",
+        "pauseType": "delayv",
+        "timeout": "100",
+        "timeoutUnits": "milliseconds",
+        "rate": "1",
+        "nbRateUnits": "1",
+        "rateUnits": "second",
+        "randomFirst": "1",
+        "randomLast": "5",
+        "randomUnits": "seconds",
+        "drop": false,
+        "allowrate": false,
+        "outputs": 1,
+        "x": 1510,
+        "y": 540,
+        "wires": [
+            [
+                "523e8ade2d692a1f"
+            ]
+        ]
+    },
+    {
+        "id": "523e8ade2d692a1f",
+        "type": "led",
+        "z": "4b287ca4272a90f1",
+        "name": "LED Off",
+        "color": "black",
+        "x": 1480,
+        "y": 600,
+        "wires": [
+            [
+                "0c6cca2e980e1d82",
+                "356250d1e4a8796a"
+            ]
+        ]
+    },
+    {
+        "id": "8ce4a4eaf85a2d99",
+        "type": "ui_switch",
+        "z": "4b287ca4272a90f1",
+        "name": "Toggle Flash Red",
+        "label": "Toggle Flash Red (Cop Car | Dog)",
+        "tooltip": "",
+        "group": "ab10375bbce85c3d",
+        "order": 4,
+        "width": 0,
+        "height": 0,
+        "passthru": false,
+        "decouple": "false",
+        "topic": "payload",
+        "topicType": "msg",
+        "style": "",
+        "onvalue": "true",
+        "onvalueType": "bool",
+        "onicon": "",
+        "oncolor": "",
+        "offvalue": "false",
+        "offvalueType": "bool",
+        "officon": "",
+        "offcolor": "",
+        "animate": false,
+        "className": "",
+        "x": 150,
+        "y": 200,
+        "wires": [
+            [
+                "4898552c1d546472"
+            ]
+        ]
+    },
+    {
+        "id": "5aecb5feed7eb077",
+        "type": "ui_switch",
+        "z": "4b287ca4272a90f1",
+        "name": "Toggle Flash Green",
+        "label": "Toggle Flash Green (Motorbike | Bird)",
+        "tooltip": "",
+        "group": "ab10375bbce85c3d",
+        "order": 5,
+        "width": 0,
+        "height": 0,
+        "passthru": false,
+        "decouple": "false",
+        "topic": "payload",
+        "topicType": "msg",
+        "style": "",
+        "onvalue": "true",
+        "onvalueType": "bool",
+        "onicon": "",
+        "oncolor": "",
+        "offvalue": "false",
+        "offvalueType": "bool",
+        "officon": "",
+        "offcolor": "",
+        "animate": false,
+        "className": "",
+        "x": 150,
+        "y": 240,
+        "wires": [
+            [
+                "9c46b13c6ece700a"
+            ]
+        ]
+    },
+    {
+        "id": "2f2c9ce73bf4a5ae",
+        "type": "ui_switch",
+        "z": "4b287ca4272a90f1",
+        "name": "Toggle Flash Blue",
+        "label": "Toggle Flash Blue (Truck | Cat)",
+        "tooltip": "",
+        "group": "ab10375bbce85c3d",
+        "order": 6,
+        "width": 0,
+        "height": 0,
+        "passthru": false,
+        "decouple": "false",
+        "topic": "payload",
+        "topicType": "msg",
+        "style": "",
+        "onvalue": "true",
+        "onvalueType": "bool",
+        "onicon": "",
+        "oncolor": "",
+        "offvalue": "false",
+        "offvalueType": "bool",
+        "officon": "",
+        "offcolor": "",
+        "animate": false,
+        "className": "",
+        "x": 150,
+        "y": 280,
+        "wires": [
+            [
+                "aa7d69c6388d26ef"
+            ]
+        ]
+    },
+    {
+        "id": "0abb33b6f7ff8d78",
+        "type": "ui_slider",
+        "z": "4b287ca4272a90f1",
+        "name": "LED Flash Period Slider",
+        "label": "LED Flash Period (ms)",
+        "tooltip": "",
+        "group": "ab10375bbce85c3d",
+        "order": 2,
+        "width": 0,
+        "height": 0,
+        "passthru": true,
+        "outs": "all",
+        "topic": "payload",
+        "topicType": "msg",
+        "min": "1",
+        "max": "2000",
+        "step": "20",
+        "className": "",
+        "x": 170,
+        "y": 680,
+        "wires": [
+            [
+                "e8cd2ae135d3b828",
+                "58af54dcbc981519"
+            ]
+        ]
+    },
+    {
+        "id": "e8cd2ae135d3b828",
+        "type": "ui_gauge",
+        "z": "4b287ca4272a90f1",
+        "name": "LED Flash Period Gauge",
+        "group": "ab10375bbce85c3d",
+        "order": 1,
+        "width": 0,
+        "height": 0,
+        "gtype": "gage",
+        "title": "LED Flash Period Gauge",
+        "label": "ms",
+        "format": "{{value}}",
+        "min": 0,
+        "max": "2000",
+        "colors": [
+            "#00b500",
+            "#e6e600",
+            "#ca3838"
+        ],
+        "seg1": "",
+        "seg2": "",
+        "diff": false,
+        "className": "",
+        "x": 430,
+        "y": 720,
+        "wires": []
+    },
+    {
+        "id": "e3954f6f1e60ad08",
+        "type": "comment",
+        "z": "4b287ca4272a90f1",
+        "name": "double click to see this node's description",
+        "info": "Switches can only send their values to msg.payload regardless of where you actually told it to send it in the config",
+        "x": 260,
+        "y": 160,
+        "wires": []
+    },
+    {
+        "id": "388f30b34e2ba69f",
+        "type": "change",
+        "z": "4b287ca4272a90f1",
+        "name": "",
+        "rules": [
+            {
+                "t": "set",
+                "p": "delay",
+                "pt": "msg",
+                "to": "led_flash_period_ms",
+                "tot": "flow"
+            }
+        ],
+        "action": "",
+        "property": "",
+        "from": "",
+        "to": "",
+        "reg": false,
+        "x": 1540,
+        "y": 480,
+        "wires": [
+            [
+                "598b032272a7e640"
+            ]
+        ]
+    },
+    {
+        "id": "0c6cca2e980e1d82",
+        "type": "delay",
+        "z": "4b287ca4272a90f1",
+        "name": "Delay",
+        "pauseType": "delayv",
+        "timeout": "100",
+        "timeoutUnits": "milliseconds",
+        "rate": "1",
+        "nbRateUnits": "1",
+        "rateUnits": "second",
+        "randomFirst": "1",
+        "randomLast": "5",
+        "randomUnits": "seconds",
+        "drop": false,
+        "allowrate": false,
+        "outputs": 1,
+        "x": 1390,
+        "y": 680,
+        "wires": [
+            [
+                "cbd06387948b4854"
+            ]
+        ]
+    },
+    {
+        "id": "43ab96eaf7848de2",
+        "type": "comment",
+        "z": "4b287ca4272a90f1",
+        "name": "see this node's description",
+        "info": "we want the period to be constant, so we set the delay to the flow scope not just message scope",
+        "x": 170,
+        "y": 640,
+        "wires": []
+    },
+    {
+        "id": "bf523d7ff0ca3793",
+        "type": "ui_button",
+        "z": "4b287ca4272a90f1",
+        "name": "LED Master Off",
+        "group": "ab10375bbce85c3d",
+        "order": 8,
+        "width": 0,
+        "height": 0,
+        "passthru": true,
+        "label": "LED Loop Kill Switch",
+        "tooltip": "",
+        "color": "",
+        "bgcolor": "black",
+        "className": "",
+        "icon": "",
+        "payload": "black",
+        "payloadType": "str",
+        "topic": "color",
+        "topicType": "msg",
+        "x": 1520,
+        "y": 240,
+        "wires": [
+            [
+                "34a76cdece55e498"
+            ]
+        ]
+    },
+    {
+        "id": "8162fa5033b6a38c",
+        "type": "ui_switch",
+        "z": "4b287ca4272a90f1",
+        "name": "Toggle Aura Farm",
+        "label": "Toggle AURA FARM BEFORE TAKEOFF",
+        "tooltip": "",
+        "group": "ab10375bbce85c3d",
+        "order": 7,
+        "width": 0,
+        "height": 0,
+        "passthru": false,
+        "decouple": "false",
+        "topic": "payload",
+        "topicType": "msg",
+        "style": "",
+        "onvalue": "true",
+        "onvalueType": "bool",
+        "onicon": "",
+        "oncolor": "",
+        "offvalue": "false",
+        "offvalueType": "bool",
+        "officon": "",
+        "offcolor": "",
+        "animate": false,
+        "className": "",
+        "x": 150,
+        "y": 320,
+        "wires": [
+            [
+                "0775ab3dfa285acb"
+            ]
+        ]
+    },
+    {
+        "id": "bd0df0668ccce303",
+        "type": "link in",
+        "z": "4b287ca4272a90f1",
+        "name": "April Tag Link in",
+        "links": [
+            "aff2948285a689d4"
+        ],
+        "x": 405,
+        "y": 360,
+        "wires": [
+            [
+                "14e50b4ab57099e9"
+            ]
+        ]
+    },
+    {
+        "id": "c92665b32f463aa2",
+        "type": "comment",
+        "z": "4b287ca4272a90f1",
+        "name": "see this node's description",
+        "info": "determine whether or not to send to controller",
+        "x": 610,
+        "y": 260,
+        "wires": []
+    },
+    {
+        "id": "3b298570f6a80e3a",
+        "type": "link in",
+        "z": "4b287ca4272a90f1",
+        "name": "Yolo Link In",
+        "links": [
+            "28e8bdabc248bf5b"
+        ],
+        "x": 405,
+        "y": 400,
+        "wires": [
+            [
+                "14e50b4ab57099e9"
+            ]
+        ]
+    },
+    {
+        "id": "4898552c1d546472",
+        "type": "function",
+        "z": "4b287ca4272a90f1",
+        "name": "format message",
+        "func": "msg.source = \"manual_red_state\";\n\nif (msg.payload)\n{\n    msg.color = \"red\";\n    return msg;\n}\n\nmsg.color = \"black\";\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 340,
+        "y": 200,
+        "wires": [
+            [
+                "14e50b4ab57099e9"
+            ]
+        ]
+    },
+    {
+        "id": "9c46b13c6ece700a",
+        "type": "function",
+        "z": "4b287ca4272a90f1",
+        "name": "format message",
+        "func": "msg.source = \"manual_green_state\";\n\nif (msg.payload)\n{\n    msg.color = \"green\";\n    return msg;\n}\n\nmsg.color = \"black\";\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 340,
+        "y": 240,
+        "wires": [
+            [
+                "14e50b4ab57099e9"
+            ]
+        ]
+    },
+    {
+        "id": "0775ab3dfa285acb",
+        "type": "function",
+        "z": "4b287ca4272a90f1",
+        "name": "format message",
+        "func": "msg.source = \"manual_aura_state\";\n\nif (msg.payload)\n{\n    msg.color = \"magenta\";\n    return msg;\n}\n\nmsg.color = \"black\";\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 340,
+        "y": 320,
+        "wires": [
+            [
+                "14e50b4ab57099e9"
+            ]
+        ]
+    },
+    {
+        "id": "aa7d69c6388d26ef",
+        "type": "function",
+        "z": "4b287ca4272a90f1",
+        "name": "format message",
+        "func": "msg.source = \"manual_blue_state\";\n\nif (msg.payload)\n{\n    msg.color = \"blue\";\n    return msg;\n}\n\nmsg.color = \"black\";\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 340,
+        "y": 280,
+        "wires": [
+            [
+                "14e50b4ab57099e9"
+            ]
+        ]
+    },
+    {
+        "id": "58af54dcbc981519",
+        "type": "change",
+        "z": "4b287ca4272a90f1",
+        "name": "",
+        "rules": [
+            {
+                "t": "set",
+                "p": "led_flash_period_ms",
+                "pt": "flow",
+                "to": "payload",
+                "tot": "msg"
+            }
+        ],
+        "action": "",
+        "property": "",
+        "from": "",
+        "to": "",
+        "reg": false,
+        "x": 440,
+        "y": 660,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "14e50b4ab57099e9",
+        "type": "function",
+        "z": "4b287ca4272a90f1",
+        "name": "loop activator",
+        "func": "let current_caller_count = flow.get(\"active_led_caller_count\");\nlet current_caller_statuses = flow.get(\"led_caller_statuses\");\n\n//initalize message destination to be nowhere\nmsg.destination = \"none\"\n\n//if this is to turn off an LED\nif (msg.color === \"black\" && current_caller_statuses[msg.source] != \"black\")\n{\n\t//check if this should turn the whole loop off\n\tif (current_caller_count == 1)\n\t{\n\t\tmsg.destination = \"killSwitch\";\n\t}\n\t//decrease the count no matter what\n\tflow.set(\"active_led_caller_count\", current_caller_count - 1);\n}\n\t\n//if this is to turn on an LED\nelse if (msg.color != \"black\" && current_caller_statuses[msg.source] === \"black\")\n{\n\t//check if this should turn the loop on\n\tif (current_caller_count == 0)\n\t{\n\t\tmsg.destination = \"loopController\";\n\t\tflow.set(\"led_loop_state\", true);\n\t}\n\tflow.set(\"active_led_caller_count\", current_caller_count + 1);\n}\n\t\n//update status\ncurrent_caller_statuses[msg.source] = msg.color;\nif (msg.color != \"black\")\n{\n\tflow.set(\"last_led_caller\", msg.source);\n}\n//make sure something that's off doesn't get urgent status\nelse if (msg.source == flow.get(\"last_led_caller\"))\n{\n\tflow.set(\"last_led_caller\", \"none\");\n}\n\nflow.set(\"led_caller_statuses\", current_caller_statuses);\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 610,
+        "y": 300,
+        "wires": [
+            [
+                "3f3739e08e736699"
+            ]
+        ]
+    },
+    {
+        "id": "5f37efe3e5191f87",
+        "type": "debug",
+        "z": "4b287ca4272a90f1",
+        "name": "flow vars debug",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "payload",
+        "targetType": "msg",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 840,
+        "y": 60,
+        "wires": []
+    },
+    {
+        "id": "60e9c4876c7a0edd",
+        "type": "function",
+        "z": "4b287ca4272a90f1",
+        "name": "DONT DELETE: initialize flow variables + show all flow variables",
+        "func": "let keys = flow.keys();\nmsg.payload = {};\n\nfor (let index = 0; index < keys.length; index++) {\n    const key = keys[index];\n    msg.payload[key] = flow.get(key);\n}\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "// Code added here will be run once\n// whenever the node is started.\nflow.set(\"led_caller_statuses\", {\n    \"aprilTagState\": \"black\",\n    \"yoloState\": \"black\",\n    \"manual_red_state\": \"black\",\n    \"manual_green_state\": \"black\",\n    \"manual_blue_state\": \"black\",\n    \"manual_aura_state\": \"black\",\n});\n\nflow.set(\"last_led_caller\", \"none\");\n\nflow.set(\"active_led_caller_count\", 0);\n\nflow.set(\"led_loop_state\", false);\n\nflow.set(\"led_flash_period_ms\", 200); ",
+        "finalize": "",
+        "libs": [],
+        "x": 490,
+        "y": 60,
+        "wires": [
+            [
+                "5f37efe3e5191f87"
+            ]
+        ]
+    },
+    {
+        "id": "bf9b274032e90b9b",
+        "type": "inject",
+        "z": "4b287ca4272a90f1",
+        "name": "",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 160,
+        "y": 60,
+        "wires": [
+            [
+                "60e9c4876c7a0edd"
+            ]
+        ]
+    },
+    {
+        "id": "b809c7854c97e950",
+        "type": "comment",
+        "z": "4b287ca4272a90f1",
+        "name": "custom debugging",
+        "info": "",
+        "x": 490,
+        "y": 20,
+        "wires": []
+    },
+    {
+        "id": "3f3739e08e736699",
+        "type": "switch",
+        "z": "4b287ca4272a90f1",
+        "name": "",
+        "property": "destination",
+        "propertyType": "msg",
+        "rules": [
+            {
+                "t": "eq",
+                "v": "killSwitch",
+                "vt": "str"
+            },
+            {
+                "t": "eq",
+                "v": "loopController",
+                "vt": "str"
+            }
+        ],
+        "checkall": "true",
+        "repair": false,
+        "outputs": 2,
+        "x": 770,
+        "y": 300,
+        "wires": [
+            [
+                "bf523d7ff0ca3793"
+            ],
+            [
+                "cbd06387948b4854"
+            ]
+        ]
+    },
+    {
+        "id": "cbd06387948b4854",
+        "type": "function",
+        "z": "4b287ca4272a90f1",
+        "name": "loop controller",
+        "func": "let manual_led_List = [\"manual_red_state\", \"manual_green_state\",\"manual_blue_state\"];\nlet last_led_caller = flow.get(\"last_led_caller\");\nlet caller_statuses = flow.get(\"led_caller_statuses\");\n\n\n//first check manual overrides, but only use that color if they are urgent, otherwise defer to \"waitlist\"\nlet caller = \"\";\nfor (let index = 0; index < manual_led_List.length; index++)\n{\n    caller = manual_led_List[index];\n    if (caller === last_led_caller)\n    {\n        msg.color = caller_statuses[caller];\n        return msg;\n    }\n}\n\n\nfor (let caller in caller_statuses)\n{\n    if (caller_statuses[caller] != \"black\")\n    {\n        msg.color = caller_statuses[caller];\n        return msg;\n    }\n}\n\n/*\n\"manual_red_state\"\n\"manual_green_state\"\n\"manual_blue_state\"\n\"aprilTagState\"\n\"yoloState\"\n\"manual_aura_state\"\n*/",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1060,
+        "y": 360,
+        "wires": [
+            [
+                "c1ecf60c141a2a56"
+            ]
+        ]
+    },
+    {
+        "id": "30fa0f779b2719d4",
+        "type": "function",
+        "z": "4b287ca4272a90f1",
+        "name": "make LED service request",
+        "func": "msg.payload = {\n    \"serviceName\": \"/dexi/led_service/set_led_ring_color\",\n    \"serviceType\": \"dexi_interfaces/srv/LEDRingColor\",\n    \"serviceRequest\": {\n        \"color\": msg.color\n    }\n}\n\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1540,
+        "y": 420,
+        "wires": [
+            [
+                "388f30b34e2ba69f",
+                "356250d1e4a8796a"
+            ]
+        ]
+    },
+    {
+        "id": "34a76cdece55e498",
+        "type": "change",
+        "z": "4b287ca4272a90f1",
+        "name": "",
+        "rules": [
+            {
+                "t": "set",
+                "p": "led_loop_state",
+                "pt": "flow",
+                "to": "false",
+                "tot": "bool"
+            },
+            {
+                "t": "set",
+                "p": "color",
+                "pt": "msg",
+                "to": "black",
+                "tot": "str"
+            }
+        ],
+        "action": "",
+        "property": "",
+        "from": "",
+        "to": "",
+        "reg": false,
+        "x": 1700,
+        "y": 240,
+        "wires": [
+            [
+                "3d48c040f0a69db1"
+            ]
+        ]
+    },
+    {
+        "id": "e60f4308a8defdc1",
+        "type": "ui_button",
+        "z": "4b287ca4272a90f1",
+        "name": "Loop Restart",
+        "group": "ab10375bbce85c3d",
+        "order": 9,
+        "width": 0,
+        "height": 0,
+        "passthru": true,
+        "label": "Restart LED Loop",
+        "tooltip": "",
+        "color": "",
+        "bgcolor": "Green",
+        "className": "",
+        "icon": "",
+        "payload": "",
+        "payloadType": "str",
+        "topic": "topic",
+        "topicType": "msg",
+        "x": 590,
+        "y": 480,
+        "wires": [
+            [
+                "9362158a7c506051"
+            ]
+        ]
+    },
+    {
+        "id": "84a15817de84544e",
+        "type": "inject",
+        "z": "4b287ca4272a90f1",
+        "name": "",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 420,
+        "y": 480,
+        "wires": [
+            [
+                "e60f4308a8defdc1"
+            ]
+        ]
+    },
+    {
+        "id": "9362158a7c506051",
+        "type": "change",
+        "z": "4b287ca4272a90f1",
+        "name": "loop to true",
+        "rules": [
+            {
+                "t": "set",
+                "p": "led_loop_state",
+                "pt": "flow",
+                "to": "true",
+                "tot": "bool"
+            }
+        ],
+        "action": "",
+        "property": "",
+        "from": "",
+        "to": "",
+        "reg": false,
+        "x": 750,
+        "y": 480,
+        "wires": [
+            [
+                "cbd06387948b4854"
+            ]
+        ]
+    },
+    {
+        "id": "0e879b822ec6fb60",
+        "type": "ui_led",
+        "z": "4b287ca4272a90f1",
+        "order": 3,
+        "group": "ab10375bbce85c3d",
+        "width": 0,
+        "height": 0,
+        "label": "Current Color",
+        "labelPlacement": "left",
+        "labelAlignment": "left",
+        "colorForValue": [
+            {
+                "color": "#ff0000",
+                "value": "red",
+                "valueType": "str"
+            },
+            {
+                "color": "#008000",
+                "value": "green",
+                "valueType": "str"
+            },
+            {
+                "color": "#0000ff",
+                "value": "blue",
+                "valueType": "str"
+            },
+            {
+                "color": "#ff00ff",
+                "value": "magenta",
+                "valueType": "str"
+            }
+        ],
+        "allowColorForValueInMessage": false,
+        "shape": "circle",
+        "showGlow": true,
+        "name": "Color LED",
+        "x": 2450,
+        "y": 180,
+        "wires": []
+    },
+    {
+        "id": "356250d1e4a8796a",
+        "type": "function",
+        "z": "4b287ca4272a90f1",
+        "name": "streamline",
+        "func": "return msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 2070,
+        "y": 240,
+        "wires": [
+            [
+                "25ca240f917f4b37",
+                "62d97a79388e2275"
+            ]
+        ]
+    },
+    {
+        "id": "62d97a79388e2275",
+        "type": "function",
+        "z": "4b287ca4272a90f1",
+        "name": "set msg.payload",
+        "func": "msg.payload = msg.payload.serviceRequest.color;\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 2260,
+        "y": 180,
+        "wires": [
+            [
+                "0e879b822ec6fb60"
+            ]
+        ]
+    },
+    {
+        "id": "b85c0ef8920c469b",
+        "type": "comment",
+        "z": "4b287ca4272a90f1",
+        "name": "Time Capsule",
+        "info": "This Code Was Written By Bradley Liang and Jake Neilson in 2025. This comment was made at 3:30 AM, the morning of AVR Nationals. I'm Bradley. This is my final line to be written for this DEXI. What a ride. Thank you for reading this. Good luck on your competition.",
+        "x": 1110,
+        "y": 60,
+        "wires": []
+    },
+    {
+        "id": "04a7651662d159a1",
+        "type": "comment",
+        "z": "0cab67f0eec0dc78",
+        "name": "TODO: Other Battery Info",
+        "info": "\"← dashboard\nDEXI Topic Browser\nTopic: /fmu/out/battery_status\nType: px4_msgs/msg/BatteryStatus\n\n                \n91 messages received\n\n                {\n  \"timestamp\": 1731379431353642,\n  \"connected\": true,\n  \"voltage_v\": 22.08625030517578,\n  \"voltage_filtered_v\": 22.117298126220703,\n  \"current_a\": 1.1160888671875,\n  \"current_filtered_a\": 0.6131457686424255,\n  \"current_average_a\": 9.177327156066895,\n  \"discharged_mah\": 1385.27197265625,\n  \"remaining\": 0.5191128253936768,\n  \"scale\": 1.097774624824524,\n  \"time_remaining_s\": 814.5318603515625,\n  \"temperature\": null,\n  \"cell_count\": 6,\n  \"source\": 0,\n  \"priority\": 0,\n  \"capacity\": 4000,\n  \"cycle_count\": 0,\n  \"average_time_to_empty\": 0,\n  \"serial_number\": 0,\n  \"manufacture_date\": 0,\n  \"state_of_health\": 0,\n  \"max_error\": 0,\n  \"id\": 1,\n  \"interface_error\": 0,\n  \"voltage_cell_v\": [\n    0,\n    0,\n    0,\n    0,\n    0,\n    0,\n    0,\n    0,\n    0,\n    0,\n    0,\n    0,\n    0,\n    0\n  ],\n  \"max_cell_voltage_delta\": 0,\n  \"is_powering_off\": false,\n  \"is_required\": false,\n  \"faults\": 0,\n  \"custom_faults\": 0,\n  \"warning\": 0,\n  \"mode\": 0,\n  \"average_power\": 0,\n  \"available_energy\": 0,\n  \"full_charge_capacity_wh\": 0,\n  \"remaining_capacity_wh\": 0,\n  \"design_capacity\": 0,\n  \"average_time_to_full\": 0,\n  \"over_discharge_count\": 0,\n  \"nominal_voltage\": 0\n}\n            \n\n\"",
+        "x": 530,
+        "y": 580,
+        "wires": []
+    },
+    {
+        "id": "0994cac1532837bb",
+        "type": "ros2-subscribe",
+        "z": "0cab67f0eec0dc78",
+        "server": "a7544117a7dc1302",
+        "topicname": "/fmu/out/battery_status",
+        "messagetype": "std_msgs/msg/String",
+        "x": 360,
+        "y": 500,
+        "wires": [
+            [
+                "96c6c320ce909b22",
+                "d8db50e70ef8e9f0"
+            ]
+        ]
+    },
+    {
+        "id": "c11bdb3c6ac4547d",
+        "type": "ui_text",
+        "z": "0cab67f0eec0dc78",
+        "group": "bccd15fecd423c5d",
+        "order": 1,
+        "width": 0,
+        "height": 0,
+        "name": "",
+        "label": "Voltage (V): ",
+        "format": "{{msg.payload}}",
+        "layout": "row-spread",
+        "className": "",
+        "style": false,
+        "font": "",
+        "fontSize": 16,
+        "color": "#000000",
+        "x": 850,
+        "y": 480,
+        "wires": []
+    },
+    {
+        "id": "23d4722154b8c7a2",
+        "type": "ui_template",
+        "z": "0cab67f0eec0dc78",
+        "group": "f2794f5d5cd6224f",
+        "name": "Camera Feed Image",
+        "order": 1,
+        "width": "6",
+        "height": "6",
+        "format": "<h5 id=\"CameraHeading\" style=\"text-align: center\">CAMERA FEED</h5>\n<img src=\"{{'data:image/jpeg;base64,' + msg.payload}}\"+ style=\"display: block; width: 1280/2px; height: 720/2px\">",
+        "storeOutMessages": true,
+        "fwdInMessages": true,
+        "resendOnRefresh": true,
+        "templateScope": "local",
+        "className": "",
+        "x": 880,
+        "y": 340,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "96c6c320ce909b22",
+        "type": "function",
+        "z": "0cab67f0eec0dc78",
+        "name": "Convert to timestamp",
+        "func": "\nlet raw = msg.payload.time_remaining_s;\n\nlet hours = Math.floor(raw / 3600);\nraw %= 3600;\n\nlet minutes = Math.floor(raw / 60);\nraw %= 60;\n\nlet seconds = Math.round(raw);\nmsg.payload = `${hours} hrs, ${minutes} min, ${seconds} sec`;\n\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 620,
+        "y": 520,
+        "wires": [
+            [
+                "f5a2247ccc8bb14c"
+            ]
+        ]
+    },
+    {
+        "id": "f5a2247ccc8bb14c",
+        "type": "ui_text",
+        "z": "0cab67f0eec0dc78",
+        "group": "bccd15fecd423c5d",
+        "order": 2,
+        "width": 0,
+        "height": 0,
+        "name": "Flight Time",
+        "label": "Flight Time Remaining:",
+        "format": "{{msg.payload}}",
+        "layout": "row-left",
+        "className": "",
+        "style": false,
+        "font": "",
+        "fontSize": 16,
+        "color": "#000000",
+        "x": 850,
+        "y": 520,
+        "wires": []
+    },
+    {
+        "id": "f7540e372f761093",
+        "type": "change",
+        "z": "0cab67f0eec0dc78",
+        "name": "",
+        "rules": [
+            {
+                "t": "set",
+                "p": "payload",
+                "pt": "msg",
+                "to": "payload.data",
+                "tot": "msg"
+            }
+        ],
+        "action": "",
+        "property": "",
+        "from": "",
+        "to": "",
+        "reg": false,
+        "x": 640,
+        "y": 340,
+        "wires": [
+            [
+                "23d4722154b8c7a2",
+                "eb419bf45fc1e409",
+                "28ead7addb36cf27"
+            ]
+        ]
+    },
+    {
+        "id": "eb419bf45fc1e409",
+        "type": "image-preview",
+        "z": "0cab67f0eec0dc78",
+        "name": "",
+        "width": 160,
+        "data": "payload",
+        "dataType": "msg",
+        "thumbnail": false,
+        "active": false,
+        "pass": false,
+        "outputs": 0,
+        "x": 860,
+        "y": 380,
+        "wires": []
+    },
+    {
+        "id": "8c5f81c56987796d",
+        "type": "ros2-subscribe",
+        "z": "0cab67f0eec0dc78",
+        "server": "a7544117a7dc1302",
+        "topicname": "/cam0/image_raw/compressed",
+        "messagetype": "",
+        "x": 390,
+        "y": 340,
+        "wires": [
+            [
+                "f7540e372f761093"
+            ]
+        ]
+    },
+    {
+        "id": "35832803c395b24f",
+        "type": "ui_button",
+        "z": "0cab67f0eec0dc78",
+        "name": "Freeze Frame Button",
+        "group": "bccd15fecd423c5d",
+        "order": 6,
+        "width": 0,
+        "height": 0,
+        "passthru": false,
+        "label": "Capture photo",
+        "tooltip": "",
+        "color": "",
+        "bgcolor": "blue",
+        "className": "",
+        "icon": "",
+        "payload": "true",
+        "payloadType": "bool",
+        "topic": "topic",
+        "topicType": "msg",
+        "x": 360,
+        "y": 120,
+        "wires": [
+            [
+                "3377f05603caf33b"
+            ]
+        ]
+    },
+    {
+        "id": "3377f05603caf33b",
+        "type": "change",
+        "z": "0cab67f0eec0dc78",
+        "name": "",
+        "rules": [
+            {
+                "t": "set",
+                "p": "awaitingFreezeFrame",
+                "pt": "flow",
+                "to": "true",
+                "tot": "bool"
+            }
+        ],
+        "action": "",
+        "property": "",
+        "from": "",
+        "to": "",
+        "reg": false,
+        "x": 630,
+        "y": 120,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "1801dcf6c86916c2",
+        "type": "ui_template",
+        "z": "0cab67f0eec0dc78",
+        "group": "bccd15fecd423c5d",
+        "name": "Camera Freeze Image",
+        "order": 7,
+        "width": "6",
+        "height": "6",
+        "format": "<h5 id=\"FreezeHeading\" style=\"text-align: center\">CAMERA FREEZE FRAME</h5>\n<img src=\"{{'data:image/jpeg;base64,' + msg.payload}}\"+ style=\"display: block; width: 1280/2px; height: 720/2px\">",
+        "storeOutMessages": true,
+        "fwdInMessages": true,
+        "resendOnRefresh": true,
+        "templateScope": "local",
+        "className": "",
+        "x": 1020,
+        "y": 280,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "28ead7addb36cf27",
+        "type": "switch",
+        "z": "0cab67f0eec0dc78",
+        "name": "",
+        "property": "awaitingFreezeFrame",
+        "propertyType": "flow",
+        "rules": [
+            {
+                "t": "true"
+            }
+        ],
+        "checkall": "true",
+        "repair": false,
+        "outputs": 1,
+        "x": 830,
+        "y": 280,
+        "wires": [
+            [
+                "d3d50bceccb4a034",
+                "1801dcf6c86916c2"
+            ]
+        ]
+    },
+    {
+        "id": "d3d50bceccb4a034",
+        "type": "change",
+        "z": "0cab67f0eec0dc78",
+        "name": "",
+        "rules": [
+            {
+                "t": "set",
+                "p": "awaitingFreezeFrame",
+                "pt": "flow",
+                "to": "false",
+                "tot": "bool"
+            }
+        ],
+        "action": "",
+        "property": "",
+        "from": "",
+        "to": "",
+        "reg": false,
+        "x": 1070,
+        "y": 220,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "d8db50e70ef8e9f0",
+        "type": "function",
+        "z": "0cab67f0eec0dc78",
+        "name": "round voltage",
+        "func": "msg.payload = Math.round(msg.payload.voltage_v * 100) / 100;\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 600,
+        "y": 480,
+        "wires": [
+            [
+                "c11bdb3c6ac4547d"
+            ]
+        ]
+    },
+    {
+        "id": "037cc1610f846b5f",
+        "type": "ui_template",
+        "z": "0cab67f0eec0dc78",
+        "group": "bccd15fecd423c5d",
+        "name": "RUDIMENTARY MAP",
+        "order": 4,
+        "width": "6",
+        "height": "7",
+        "format": "<h2 style=\"text-align: center;\">MAP</h2>\n<p style=\"text-align: center;\">Enter either letter r, g, or b</p>\n<button style=\"display: block; margin-left: auto; margin-right: auto;\" onclick=\"clearAll()\">CLEAR</button>\n<br>\n\n<table>\n    <tbody>\n        <tr>\n            <td><input class=\"mapCell\" oninput=\"setBoxColor(this)\" disabled style=\"width: 20%\"></td>\n            <td><input class=\"mapCell\" oninput=\"setBoxColor(this)\" style=\"width: 20%\"></td>\n            <td><input class=\"mapCell\" oninput=\"setBoxColor(this)\" disabled style=\"width: 20%\"></td>\n            <td><input class=\"mapCell\" oninput=\"setBoxColor(this)\" disabled style=\"width: 20%\"></td>\n            <td><input class=\"mapCell\" oninput=\"setBoxColor(this)\" disabled style=\"width: 20%\"></td>\n            <td><input class=\"mapCell\" oninput=\"setBoxColor(this)\" disabled style=\"width: 20%\"></td>\n            <td><input class=\"mapCell\" oninput=\"setBoxColor(this)\" disabled style=\"width: 20%\"></td>\n        </tr>\n        <tr>\n            <td><input class=\"mapCell\" oninput=\"setBoxColor(this)\" disabled style=\"width: 20%\"></td>\n            <td><input class=\"mapCell\" oninput=\"setBoxColor(this)\" disabled style=\"width: 20%\"></td>\n            <td><input class=\"mapCell\" oninput=\"setBoxColor(this)\" style=\"width: 20%\"></td>\n            <td><input class=\"mapCell\" oninput=\"setBoxColor(this)\" disabled style=\"width: 20%\"></td>\n            <td><input class=\"mapCell\" oninput=\"setBoxColor(this)\" disabled style=\"width: 20%\"></td>\n            <td><input class=\"mapCell\" oninput=\"setBoxColor(this)\" style=\"width: 20%\"></td>\n            <td><input class=\"mapCell\" oninput=\"setBoxColor(this)\" disabled style=\"width: 20%\"></td>\n        </tr>\n        <tr>\n            <td><input class=\"mapCell\" oninput=\"setBoxColor(this)\" disabled style=\"width: 20%\"></td>\n            <td><input class=\"mapCell\" oninput=\"setBoxColor(this)\" disabled style=\"width: 20%\"></td>\n            <td><input class=\"mapCell\" oninput=\"setBoxColor(this)\" style=\"width: 20%\"></td>\n            <td><input class=\"mapCell\" oninput=\"setBoxColor(this)\" disabled style=\"width: 20%\"></td>\n            <td><input class=\"mapCell\" oninput=\"setBoxColor(this)\" style=\"width: 20%\"></td>\n            <td><input class=\"mapCell\" oninput=\"setBoxColor(this)\" disabled style=\"width: 20%\"></td>\n            <td><input class=\"mapCell\" oninput=\"setBoxColor(this)\" disabled style=\"width: 20%\"></td>\n        </tr>\n        <tr>\n            <td><input class=\"mapCell\" oninput=\"setBoxColor(this)\" disabled style=\"width: 20%\"></td>\n            <td><input class=\"mapCell\" oninput=\"setBoxColor(this)\" disabled style=\"width: 20%\"></td>\n            <td><input class=\"mapCell\" oninput=\"setBoxColor(this)\" style=\"width: 20%\"></td>\n            <td><input class=\"mapCell\" oninput=\"setBoxColor(this)\" disabled style=\"width: 20%\"></td>\n            <td><input class=\"mapCell\" oninput=\"setBoxColor(this)\" disabled style=\"width: 20%\"></td>\n            <td><input class=\"mapCell\" oninput=\"setBoxColor(this)\" style=\"width: 20%\"></td>\n            <td><input class=\"mapCell\" oninput=\"setBoxColor(this)\" disabled style=\"width: 20%\"></td>\n        </tr>\n        <tr>\n            <td><input class=\"mapCell\" oninput=\"setBoxColor(this)\" disabled style=\"width: 20%\"></td>\n            <td><input class=\"mapCell\" oninput=\"setBoxColor(this)\" disabled style=\"width: 20%\"></td>\n            <td><input class=\"mapCell\" oninput=\"setBoxColor(this)\" disabled style=\"width: 20%\"></td>\n            <td><input class=\"mapCell\" oninput=\"setBoxColor(this)\" disabled style=\"width: 20%\"></td>\n            <td><input class=\"mapCell\" oninput=\"setBoxColor(this)\" disabled style=\"width: 20%\"></td>\n            <td><input class=\"mapCell\" oninput=\"setBoxColor(this)\" disabled style=\"width: 20%\"></td>\n            <td><input class=\"mapCell\" oninput=\"setBoxColor(this)\" disabled style=\"width: 20%\"></td>\n        </tr>\n        <tr>\n            <td><input class=\"mapCell\" oninput=\"setBoxColor(this)\" style=\"width: 20%\"></td>\n            <td><input class=\"mapCell\" oninput=\"setBoxColor(this)\" style=\"width: 20%\"></td>\n            <td><input class=\"mapCell\" oninput=\"setBoxColor(this)\" disabled style=\"width: 20%\"></td>\n            <td><input class=\"mapCell\" oninput=\"setBoxColor(this)\" style=\"width: 20%\"></td>\n            <td><input class=\"mapCell\" oninput=\"setBoxColor(this)\" style=\"width: 20%\"></td>\n            <td><input class=\"mapCell\" oninput=\"setBoxColor(this)\" style=\"width: 20%\"></td>\n            <td><input class=\"mapCell\" oninput=\"setBoxColor(this)\" style=\"width: 20%\"></td>\n        </tr>\n    </tbody>\n</table>\n\n<table>\n    <tr>\n        <th style=\"width: 20%\">BARGES</th>\n        <th style=\"width: 20%\"></th>\n        <th style=\"width: 20%\"></th>\n        <th style=\"width: 20%\">HOUSES</th>\n        <th style=\"width: 20%\"></th>\n        <th style=\"width: 20%\"></th>\n    </tr>\n</table>\n\n<script>\n    function setBoxColor(elem)\n    {\n        let val = elem.value.toLowerCase();\n        if (val === \"r\")\n        {\n            elem.style.backgroundColor = \"red\";\n            return;\n        }\n\n        if (val === \"g\")\n        {\n            elem.style.backgroundColor = \"green\";\n            return;\n        }\n\n        if (val === \"b\")\n        {\n            elem.style.backgroundColor = \"blue\";\n            return;\n        }\n\n        elem.style.backgroundColor = \"\";\n        return;\n    }\n\n    function clearAll()\n    {\n        const elems = document.querySelectorAll(\".mapCell\");\n        elems.forEach((elem) => {\n            elem.value = \"\";\n            elem.style.backgroundColor = \"\";\n        });\n    }\n</script>",
+        "storeOutMessages": true,
+        "fwdInMessages": true,
+        "resendOnRefresh": true,
+        "templateScope": "local",
+        "className": "",
+        "x": 360,
+        "y": 240,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "e9e88171e4eef470",
+        "type": "write-gpio",
+        "z": "4c0c888efe474781",
+        "name": "",
+        "boardtype": "dexi5",
+        "pinnumber": "21",
+        "pinstate": "true",
+        "stampheader": false,
+        "x": 560,
+        "y": 160,
+        "wires": [
+            [
+                "52984e646d110e9d",
+                "f01cedd2b8ce7f7c"
+            ]
+        ]
+    },
+    {
+        "id": "ac85a61f8f7d01c2",
+        "type": "inject",
+        "z": "4c0c888efe474781",
+        "name": "laser on",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 370,
+        "y": 100,
+        "wires": [
+            [
+                "e9e88171e4eef470",
+                "d60952f79b8e393d"
+            ]
+        ]
+    },
+    {
+        "id": "9ddf67cadb3b1d78",
+        "type": "ros2-service-call",
+        "z": "4c0c888efe474781",
+        "d": true,
+        "server": "a7544117a7dc1302",
+        "x": 980,
+        "y": 460,
+        "wires": [
+            [
+                "ff2549eb8cf17b32",
+                "37898c0306e02715"
+            ]
+        ]
+    },
+    {
+        "id": "df20ef170cde7116",
+        "type": "inject",
+        "z": "4c0c888efe474781",
+        "name": "laser off",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 370,
+        "y": 300,
+        "wires": [
+            [
+                "1a2c95127adc3648"
+            ]
+        ]
+    },
+    {
+        "id": "1a2c95127adc3648",
+        "type": "write-gpio",
+        "z": "4c0c888efe474781",
+        "name": "",
+        "boardtype": "dexi5",
+        "pinnumber": "24",
+        "pinstate": "false",
+        "stampheader": false,
+        "x": 560,
+        "y": 240,
+        "wires": [
+            [
+                "52984e646d110e9d"
+            ]
+        ]
+    },
+    {
+        "id": "ff2549eb8cf17b32",
+        "type": "delay",
+        "z": "4c0c888efe474781",
+        "d": true,
+        "name": "",
+        "pauseType": "delay",
+        "timeout": "200",
+        "timeoutUnits": "milliseconds",
+        "rate": "1",
+        "nbRateUnits": "1",
+        "rateUnits": "second",
+        "randomFirst": "1",
+        "randomLast": "5",
+        "randomUnits": "seconds",
+        "drop": false,
+        "allowrate": false,
+        "outputs": 1,
+        "x": 610,
+        "y": 620,
+        "wires": [
+            [
+                "f61cbf664b285a19"
+            ]
+        ]
+    },
+    {
+        "id": "2f1aabb667db0535",
+        "type": "switch",
+        "z": "4c0c888efe474781",
+        "d": true,
+        "name": "",
+        "property": "status",
+        "propertyType": "flow",
+        "rules": [
+            {
+                "t": "true"
+            },
+            {
+                "t": "false"
+            }
+        ],
+        "checkall": "true",
+        "repair": false,
+        "outputs": 2,
+        "x": 590,
+        "y": 460,
+        "wires": [
+            [
+                "884468292101bc68"
+            ],
+            [
+                "255c0b03d17e77c5"
+            ]
+        ]
+    },
+    {
+        "id": "f61cbf664b285a19",
+        "type": "function",
+        "z": "4c0c888efe474781",
+        "d": true,
+        "name": "alternate",
+        "func": "flow.set(\"status\", !flow.get(\"status\"))\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "// Code added here will be run once\n// whenever the node is started.\nflow.set(\"status\", true)",
+        "finalize": "",
+        "libs": [],
+        "x": 440,
+        "y": 460,
+        "wires": [
+            [
+                "2f1aabb667db0535"
+            ]
+        ]
+    },
+    {
+        "id": "83d7ac2e577d7fc9",
+        "type": "inject",
+        "z": "4c0c888efe474781",
+        "d": true,
+        "name": "pulse laser",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 240,
+        "y": 480,
+        "wires": [
+            [
+                "f61cbf664b285a19"
+            ]
+        ]
+    },
+    {
+        "id": "884468292101bc68",
+        "type": "write-gpio",
+        "z": "4c0c888efe474781",
+        "d": true,
+        "pinnumber": "21",
+        "pinstate": "true",
+        "stampheader": false,
+        "x": 780,
+        "y": 420,
+        "wires": [
+            [
+                "9ddf67cadb3b1d78"
+            ]
+        ]
+    },
+    {
+        "id": "255c0b03d17e77c5",
+        "type": "write-gpio",
+        "z": "4c0c888efe474781",
+        "d": true,
+        "pinnumber": "21",
+        "pinstate": "false",
+        "stampheader": false,
+        "x": 780,
+        "y": 500,
+        "wires": [
+            [
+                "9ddf67cadb3b1d78"
+            ]
+        ]
+    },
+    {
+        "id": "37898c0306e02715",
+        "type": "debug",
+        "z": "4c0c888efe474781",
+        "name": "debug 7",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "false",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 1200,
+        "y": 460,
+        "wires": []
+    },
+    {
+        "id": "52984e646d110e9d",
+        "type": "ros2-service-call",
+        "z": "4c0c888efe474781",
+        "server": "a7544117a7dc1302",
+        "x": 820,
+        "y": 200,
+        "wires": [
+            [
+                "7ec6f5454166dd9a"
+            ]
+        ]
+    },
+    {
+        "id": "f959f071c544b73b",
+        "type": "ui_button",
+        "z": "4c0c888efe474781",
+        "d": true,
+        "name": "",
+        "group": "f2794f5d5cd6224f",
+        "order": 3,
+        "width": 0,
+        "height": 0,
+        "passthru": false,
+        "label": "fire laser repeatedly",
+        "tooltip": "",
+        "color": "",
+        "bgcolor": "",
+        "className": "",
+        "icon": "",
+        "payload": "",
+        "payloadType": "str",
+        "topic": "topic",
+        "topicType": "msg",
+        "x": 230,
+        "y": 440,
+        "wires": [
+            [
+                "f61cbf664b285a19"
+            ]
+        ]
+    },
+    {
+        "id": "e3a7b9b403776832",
+        "type": "ui_switch",
+        "z": "4c0c888efe474781",
+        "name": "Laser Switch",
+        "label": "Laser Toggle",
+        "tooltip": "poop",
+        "group": "f2794f5d5cd6224f",
+        "order": 2,
+        "width": 0,
+        "height": 0,
+        "passthru": true,
+        "decouple": "false",
+        "topic": "payload",
+        "topicType": "msg",
+        "style": "",
+        "onvalue": "true",
+        "onvalueType": "bool",
+        "onicon": "",
+        "oncolor": "",
+        "offvalue": "false",
+        "offvalueType": "bool",
+        "officon": "",
+        "offcolor": "",
+        "animate": false,
+        "className": "",
+        "x": 210,
+        "y": 200,
+        "wires": [
+            [
+                "1c25b83124e12a52"
+            ]
+        ]
+    },
+    {
+        "id": "1c25b83124e12a52",
+        "type": "switch",
+        "z": "4c0c888efe474781",
+        "name": "",
+        "property": "payload",
+        "propertyType": "msg",
+        "rules": [
+            {
+                "t": "true"
+            },
+            {
+                "t": "false"
+            }
+        ],
+        "checkall": "true",
+        "repair": false,
+        "outputs": 2,
+        "x": 370,
+        "y": 200,
+        "wires": [
+            [
+                "e9e88171e4eef470"
+            ],
+            [
+                "1a2c95127adc3648"
+            ]
+        ]
+    },
+    {
+        "id": "d9fdba288d879515",
+        "type": "write-gpio",
+        "z": "4c0c888efe474781",
+        "name": "",
+        "boardtype": "computekit",
+        "pinnumber": "1",
+        "pinstate": "true",
+        "stampheader": false,
+        "x": 720,
+        "y": 340,
+        "wires": [
+            [
+                "18b7e36cc0843cc2"
+            ]
+        ]
+    },
+    {
+        "id": "18b7e36cc0843cc2",
+        "type": "debug",
+        "z": "4c0c888efe474781",
+        "name": "debug 4",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "true",
+        "targetType": "full",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 940,
+        "y": 320,
+        "wires": []
+    },
+    {
+        "id": "46b9f06034048372",
+        "type": "inject",
+        "z": "4c0c888efe474781",
+        "name": "",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 560,
+        "y": 340,
+        "wires": [
+            [
+                "d9fdba288d879515"
+            ]
+        ]
+    },
+    {
+        "id": "7ec6f5454166dd9a",
+        "type": "debug",
+        "z": "4c0c888efe474781",
+        "name": "debug 8",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "true",
+        "targetType": "full",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 1000,
+        "y": 200,
+        "wires": []
+    },
+    {
+        "id": "f01cedd2b8ce7f7c",
+        "type": "debug",
+        "z": "4c0c888efe474781",
+        "name": "debug 9",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "true",
+        "targetType": "full",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 750,
+        "y": 140,
+        "wires": []
+    },
+    {
+        "id": "d60952f79b8e393d",
+        "type": "debug",
+        "z": "4c0c888efe474781",
+        "name": "debug 10",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "false",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 530,
+        "y": 100,
+        "wires": []
+    },
+    {
+        "id": "e645af61f45b18cb",
+        "type": "write-gpio",
+        "z": "4c0c888efe474781",
+        "name": "",
+        "boardtype": "dexi5",
+        "pinnumber": 21,
+        "pinstate": "true",
+        "stampheader": false,
+        "x": 740,
+        "y": 100,
+        "wires": [
+            []
+        ]
+    }
+]

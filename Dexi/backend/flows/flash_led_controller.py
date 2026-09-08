@@ -1,0 +1,151 @@
+"""Tab: "Flash LED Controller" (backup id 4b287ca4272a90f1, enabled).
+
+Arbitrates the LED ring between six "callers" - the manual red/green/blue/aura
+dashboard switches plus the AprilTag and YOLO scanners (Node-RED `link in`
+nodes, here `set_external`). The backup builds a flashing loop out of
+switch + delayv + service-call nodes; that is a plain background loop,
+reproduced here as _FlashLoop.
+
+Flow variables preserved: led_caller_statuses, last_led_caller,
+active_led_caller_count, led_loop_state, led_flash_period_ms.
+"""
+import threading
+import time
+
+MANUAL_PRIORITY = ["manual_red_state", "manual_green_state", "manual_blue_state"]
+SOURCES = MANUAL_PRIORITY + ["manual_aura_state", "aprilTagState", "yoloState"]
+DEFAULT_PERIOD_MS = 200
+
+
+class _FlashLoop(threading.Thread):
+    """Replaces the delayv self-loop: flash the winning colour on/off."""
+
+    def __init__(self, owner):
+        super().__init__(daemon=True)
+        self.owner = owner
+        self._wake = threading.Event()
+        self._stop = threading.Event()
+        self._phase_on = False
+
+    def kick(self):
+        self._wake.set()
+
+    def run(self):
+        o = self.owner
+        while not self._stop.is_set():
+            if not o.ctx.get("led_loop_state"):
+                self._wake.wait(0.5)
+                self._wake.clear()
+                continue
+            color = o.pick_color()
+            if color == "black":
+                o._set_ring("black")
+                o.ctx.set("led_loop_state", False)
+                continue
+            self._phase_on = not self._phase_on
+            o._set_ring(color if self._phase_on else "black")
+            self._wake.wait(max(1, o.period_ms()) / 1000.0)
+            self._wake.clear()
+
+    def stop(self):
+        self._stop.set()
+        self._wake.set()
+
+
+class FlashLedController:
+    name = "Flash LED Controller"
+    ENABLED = True
+
+    def __init__(self, ctx, dexi):
+        self.ctx = ctx
+        self.dexi = dexi
+        self._lock = threading.RLock()
+        ctx.set("led_caller_statuses", {s: "black" for s in SOURCES})
+        ctx.set("last_led_caller", "none")
+        ctx.set("active_led_caller_count", 0)
+        ctx.set("led_loop_state", False)
+        ctx.set("led_flash_period_ms", DEFAULT_PERIOD_MS)
+        self._loop = _FlashLoop(self)
+
+    def start(self):
+        self._loop.start()
+        self.ctx.bus.emit("flash_period", self.period_ms())
+
+    # -- caller update ("loop activator" function node) ------------------
+    def update(self, source, color):
+        with self._lock:
+            statuses = self.ctx.get("led_caller_statuses")
+            count = self.ctx.get("active_led_caller_count")
+            prev = statuses.get(source, "black")
+
+            if color == "black" and prev != "black":
+                if count == 1:
+                    self._kill()
+                self.ctx.set("active_led_caller_count", max(0, count - 1))
+            elif color != "black" and prev == "black":
+                if count == 0:
+                    self.ctx.set("led_loop_state", True)
+                self.ctx.set("active_led_caller_count", count + 1)
+
+            statuses[source] = color
+            if color != "black":
+                self.ctx.set("last_led_caller", source)
+            elif source == self.ctx.get("last_led_caller"):
+                self.ctx.set("last_led_caller", "none")
+            self.ctx.set("led_caller_statuses", statuses)
+        self._loop.kick()
+
+    def set_external(self, source, color):
+        """AprilTag / YOLO scanner link-ins."""
+        self.update(source, color)
+
+    # -- colour choice ("loop controller" function node) -------------
+    def pick_color(self):
+        with self._lock:
+            statuses = self.ctx.get("led_caller_statuses")
+            last = self.ctx.get("last_led_caller")
+            if last in MANUAL_PRIORITY:
+                return statuses[last]
+            for caller in SOURCES:
+                if statuses[caller] != "black":
+                    return statuses[caller]
+            return "black"
+
+    # -- dashboard entry points --------------------------------------
+    def set_color_toggle(self, source, color, on):
+        """ui_switch "Toggle Flash <colour>" -> "format message" function node."""
+        self.update(source, color if on else "black")
+
+    def set_period(self, ms):
+        """ui_slider "LED Flash Period (ms)"."""
+        self.ctx.set("led_flash_period_ms", int(ms))
+        self.ctx.bus.emit("flash_period", int(ms))
+
+    def master_off(self):
+        """ui_button "LED Loop Kill Switch"."""
+        with self._lock:
+            statuses = {s: "black" for s in SOURCES}
+            self.ctx.set("led_caller_statuses", statuses)
+            self.ctx.set("active_led_caller_count", 0)
+            self.ctx.set("last_led_caller", "none")
+            self._kill()
+
+    def restart(self):
+        """ui_button "Restart LED Loop"."""
+        self.ctx.set("led_loop_state", True)
+        self._loop.kick()
+
+    # -- helpers -------------------------------------------------------
+    def period_ms(self):
+        return self.ctx.get("led_flash_period_ms", DEFAULT_PERIOD_MS)
+
+    def _kill(self):
+        self.ctx.set("led_loop_state", False)
+        self._set_ring("black")
+
+    def _set_ring(self, color):
+        self.dexi.led_color(color)
+        self.ctx.bus.emit("flash_current_color", color if color != "black" else "-")
+
+    def stop(self):
+        self._loop.stop()

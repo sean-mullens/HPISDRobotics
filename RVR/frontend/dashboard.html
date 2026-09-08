@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RVR Console</title>
+<style>
+    :root {
+        --bg: #14171c;
+        --panel: #1b1f26;
+        --border: #2c323c;
+        --text: #dfe3e8;
+        --muted: #868f9b;
+        --accent: #4d9fff;
+    }
+    * { box-sizing: border-box; }
+    body {
+        margin: 0;
+        font-family: -apple-system, "Segoe UI", Roboto, sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        font-size: 14px;
+    }
+    header {
+        display: flex;
+        align-items: baseline;
+        gap: 24px;
+        padding: 16px 24px;
+        border-bottom: 1px solid var(--border);
+    }
+    header h1 { margin: 0; font-size: 15px; font-weight: 600; }
+    header .stat { font-size: 13px; color: var(--muted); }
+    header .stat b { color: var(--text); font-weight: 500; }
+
+    main {
+        display: grid;
+        grid-template-columns: 320px 1fr 260px;
+        gap: 24px;
+        padding: 24px;
+        align-items: start;
+    }
+    section > h2 {
+        margin: 0 0 12px;
+        font-size: 12px;
+        font-weight: 600;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--muted);
+    }
+
+    .readout { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 4px; }
+    .readout .n { font-size: 22px; font-variant-numeric: tabular-nums; }
+    .bar { height: 6px; background: var(--panel); border-radius: 3px; position: relative; overflow: hidden; margin-bottom: 16px; }
+    .bar::before { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: var(--border); }
+    .bar .fill { position: absolute; top: 0; bottom: 0; left: 50%; width: 0; background: var(--accent); }
+
+    .pad { position: relative; width: 100%; aspect-ratio: 1; background: var(--panel); border: 1px solid var(--border); border-radius: 4px; margin-top: 4px; }
+    .pad::before, .pad::after { content: ""; position: absolute; background: var(--border); }
+    .pad::before { left: 0; right: 0; top: 50%; height: 1px; }
+    .pad::after { top: 0; bottom: 0; left: 50%; width: 1px; }
+    .pad .ring { position: absolute; left: 50%; top: 50%; width: 30%; height: 30%; transform: translate(-50%,-50%); border: 1px dashed var(--border); border-radius: 50%; }
+    .pad .knob { position: absolute; left: 50%; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; background: var(--accent); border-radius: 50%; }
+
+    table { width: 100%; border-collapse: collapse; }
+    td { padding: 5px 0; font-variant-numeric: tabular-nums; }
+    td:first-child { color: var(--muted); }
+    td:last-child { text-align: right; }
+
+    .btns { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+    .btns div {
+        border: 1px solid var(--border);
+        border-radius: 4px;
+        padding: 8px 4px;
+        text-align: center;
+        font-size: 12px;
+        color: var(--muted);
+    }
+    .btns div.on { border-color: var(--accent); color: var(--text); }
+    .btns div .lbl { display: block; font-size: 10px; margin-top: 2px; min-height: 12px; }
+</style>
+</head>
+<body>
+
+<header>
+    <h1>RVR Console</h1>
+    <span class="stat">link <b id="wsStat">–</b></span>
+    <span class="stat">controller <b id="gpStat">–</b></span>
+</header>
+
+<main>
+    <section>
+        <h2>Drive</h2>
+        <div class="readout"><span>Forward</span><span class="n" id="fwdVal">0.00</span></div>
+        <div class="bar"><div class="fill" id="fwdBar"></div></div>
+        <div class="readout"><span>Turn</span><span class="n" id="turnVal">0.00</span></div>
+        <div class="bar"><div class="fill" id="turnBar"></div></div>
+        <div class="pad"><div class="ring"></div><div class="knob" id="knob"></div></div>
+    </section>
+
+    <section>
+        <h2>Buttons</h2>
+        <div class="btns" id="buttons"></div>
+    </section>
+
+    <section>
+        <h2>Axes</h2>
+        <table id="axes"></table>
+    </section>
+</main>
+
+<script>
+const WS_URL = "ws://localhost:8765";
+const DEADZONE = 0.30;
+const BUTTON_REPEAT_MS = 200;
+const BUTTON_LABELS = { 0: "servo", 7: "boost" };
+
+let ws = null, wsReady = false, connected = false;
+let lastButtonTimes = {}, buttonElements = {}, axisElements = {};
+const el = (id) => document.getElementById(id);
+
+function connectWS() {
+    ws = new WebSocket(WS_URL);
+    ws.onopen = () => { wsReady = true; el("wsStat").textContent = "ok"; };
+    ws.onclose = () => { wsReady = false; el("wsStat").textContent = "down"; setTimeout(connectWS, 1000); };
+    ws.onerror = () => ws.close();
+}
+function send(obj) { if (wsReady) ws.send(JSON.stringify(obj)); }
+connectWS();
+
+function setupUI(gp) {
+    if (connected) return;
+    connected = true;
+    el("gpStat").textContent = "ok";
+
+    const box = el("buttons");
+    box.innerHTML = "";
+    gp.buttons.forEach((_, i) => {
+        const d = document.createElement("div");
+        d.innerHTML = `B${i}<span class="lbl">${BUTTON_LABELS[i] || ""}</span>`;
+        box.appendChild(d);
+        buttonElements[i] = d;
+    });
+
+    const t = el("axes");
+    t.innerHTML = "";
+    gp.axes.forEach((_, i) => {
+        const tr = t.insertRow();
+        tr.insertCell().textContent = `Axis ${i}`;
+        axisElements[i] = tr.insertCell();
+        axisElements[i].textContent = "0.00";
+    });
+}
+
+function lost() {
+    connected = false;
+    buttonElements = {}; axisElements = {}; lastButtonTimes = {};
+    el("gpStat").textContent = "–";
+    el("buttons").innerHTML = "";
+    el("axes").innerHTML = "";
+}
+
+function setBar(fill, v) {
+    const pct = Math.max(-1, Math.min(1, v)) * 50;
+    if (pct >= 0) { fill.style.left = "50%"; fill.style.width = pct + "%"; }
+    else { fill.style.left = (50 + pct) + "%"; fill.style.width = -pct + "%"; }
+}
+
+function loop() {
+    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    let any = false;
+
+    for (const gp of pads) {
+        if (!gp) continue;
+        any = true;
+        setupUI(gp);
+
+        const fwd = parseFloat(gp.axes[1].toFixed(2));
+        const turn = parseFloat(gp.axes[2].toFixed(2));
+
+        el("fwdVal").textContent = fwd.toFixed(2);
+        el("turnVal").textContent = turn.toFixed(2);
+        setBar(el("fwdBar"), -fwd);
+        setBar(el("turnBar"), turn);
+        el("knob").style.transform = `translate(${turn * 130}%, ${fwd * 130}%)`;
+
+        send({ type: "drive", forward: fwd, turn: turn });
+
+        gp.buttons.forEach((btn, i) => {
+            const d = buttonElements[i];
+            if (!d) return;
+            const now = Date.now();
+            if (btn.pressed) {
+                d.classList.add("on");
+                if (!lastButtonTimes[i] || now - lastButtonTimes[i] >= BUTTON_REPEAT_MS) {
+                    send({ type: "button", index: i, state: "pressed" });
+                    lastButtonTimes[i] = now;
+                }
+            } else {
+                d.classList.remove("on");
+                if (lastButtonTimes[i]) {
+                    send({ type: "button", index: i, state: "released" });
+                    lastButtonTimes[i] = null;
+                }
+            }
+        });
+
+        gp.axes.forEach((val, i) => {
+            if (axisElements[i]) axisElements[i].textContent = val.toFixed(2);
+        });
+    }
+
+    if (!any && connected) lost();
+    requestAnimationFrame(loop);
+}
+
+window.addEventListener("gamepaddisconnected", lost);
+loop();
+</script>
+</body>
+</html>
