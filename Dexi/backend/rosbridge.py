@@ -8,12 +8,20 @@ no-op when the bridge is unreachable so the dashboard still runs.
 URL comes from ROS2_WEBSOCKET_URL (default ws://192.168.4.1:9090), same as the backup.
 """
 import os
+import sys
 import threading
+import time
 from urllib.parse import urlparse
 
 import roslibpy
 
 DEFAULT_URL = "ws://192.168.4.1:9090"
+DEBUG = os.environ.get("DEXI_DEBUG", "1") != "0"
+
+
+def _dbg(*a):
+    if DEBUG:
+        print(f"[{time.strftime('%H:%M:%S')}] [ros]", *a, file=sys.stderr, flush=True)
 
 
 class RosBridge:
@@ -131,5 +139,7 @@ class RosBridge:
     def call_dexi(self, payload, callback=None):
         """Accept the {serviceName, serviceType, serviceRequest} dict the DEXI
         `led` / `write-gpio` nodes produced."""
+        _dbg(f"call_dexi {payload['serviceName']} <- {payload.get('serviceRequest', {})}  "
+             f"(bridge connected: {self.connected})")
         self.call_service(payload["serviceName"], payload["serviceType"],
                           payload.get("serviceRequest", {}), callback)

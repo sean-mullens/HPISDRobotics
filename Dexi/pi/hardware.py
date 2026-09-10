@@ -8,6 +8,9 @@ CALIBRATION: the physical world needs tuning a code port can't see. Adjust
 GPIO_PINS, LED_PIN, LED_COUNT, LED_BRIGHTNESS, and COLORS for your rig.
 """
 import os
+import sys
+import time
+import traceback
 
 # --- calibration knobs --------------------------------------------------------
 # The backup's write-gpio nodes used BCM pin numbers directly (21, 24, and pin 1
@@ -22,11 +25,21 @@ COLORS = {                           # DEXI colour names -> RGB
     "black": (0, 0, 0),
 }
 
+DEBUG = os.environ.get("DEXI_DEBUG", "1") != "0"
+
+
+def _dbg(*a):
+    if DEBUG:
+        print(f"[{time.strftime('%H:%M:%S')}] [hw]", *a, file=sys.stderr, flush=True)
+
 
 class LocalHardware:
     def __init__(self):
+        _dbg(f"user={os.geteuid()} (0 = root, needed for NeoPixel)  "
+             f"GPIO_PINS={GPIO_PINS}  LED_PIN={LED_PIN}  LED_COUNT={LED_COUNT}")
         self._gpio = {}
         self._ring = self._make_ring()
+        _dbg(f"LED ring backend: {type(self._ring).__name__ if self._ring else 'NONE (LED commands are no-ops)'}")
 
     # -- gpio --------------------------------------------------------------
     def gpio(self, pin, state):
@@ -37,39 +50,55 @@ class LocalHardware:
                 from gpiozero import DigitalOutputDevice
                 dev = DigitalOutputDevice(bcm)
                 self._gpio[bcm] = dev
+                _dbg(f"opened gpiozero DigitalOutputDevice on BCM {bcm}")
             except Exception as exc:
+                _dbg(f"gpio {pin} (BCM {bcm}) <- {state} FAILED to open: "
+                     f"{type(exc).__name__}: {exc}\n" + traceback.format_exc())
                 print(f"[hw] gpio {pin} (BCM {bcm}) <- {state} FAILED: {exc}")
                 return
         dev.value = 1 if state else 0
-        print(f"[hw] gpio {pin} (BCM {bcm}) <- {state}")
+        print(f"[hw] gpio {pin} (BCM {bcm}) <- {state}  (dev.value now {dev.value})")
 
     # -- led ring --------------------------------------------------------
     def led_color(self, color):
         rgb = COLORS.get(color, (0, 0, 0))
         if self._ring is None:
-            print(f"[hw] led ring -> {color} {rgb} (no neopixel)")
+            print(f"[hw] led ring -> {color} {rgb} (NO DRIVER - nothing lit)")
             return
-        self._ring.fill(rgb)
-        self._ring.show()
+        try:
+            self._ring.fill(rgb)
+            self._ring.show()
+            print(f"[hw] led ring -> {color} {rgb}  via {type(self._ring).__name__}")
+        except Exception as exc:
+            _dbg(f"led ring -> {color} {rgb} FAILED: {type(exc).__name__}: {exc}\n"
+                 + traceback.format_exc())
+            print(f"[hw] led ring -> {color} FAILED: {exc}")
 
     def _make_ring(self):
         if os.environ.get("DEXI_NO_LED"):
+            _dbg("DEXI_NO_LED set -> LED ring disabled")
             return None
         try:                                      # Adafruit Blinka stack
             import board  # noqa
             import neopixel
             pin = getattr(board, f"D{LED_PIN}")
-            return neopixel.NeoPixel(pin, LED_COUNT, brightness=LED_BRIGHTNESS,
+            ring = neopixel.NeoPixel(pin, LED_COUNT, brightness=LED_BRIGHTNESS,
                                      auto_write=False)
+            _dbg("LED ring: using Adafruit neopixel/Blinka")
+            return ring
         except Exception as exc:
+            _dbg(f"neopixel unavailable ({type(exc).__name__}: {exc}); trying rpi_ws281x")
             print(f"[hw] neopixel unavailable ({exc}); trying rpi_ws281x")
         try:                                      # lighter: one C ext, no Blinka
             from rpi_ws281x import PixelStrip, Color
             strip = PixelStrip(LED_COUNT, LED_PIN,
                                brightness=int(LED_BRIGHTNESS * 255))
             strip.begin()
+            _dbg("LED ring: using rpi_ws281x PixelStrip")
             return _WS281xRing(strip, Color)
         except Exception as exc:
+            _dbg(f"rpi_ws281x unavailable: {type(exc).__name__}: {exc}\n"
+                 + traceback.format_exc())
             print(f"[hw] led ring unavailable ({exc})")
             return None
 

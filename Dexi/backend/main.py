@@ -90,9 +90,16 @@ def build():
 
 
 def main():
+    print("[main] env: "
+          f"DEXI_PI_URL={os.environ.get('DEXI_PI_URL') or '(unset -> LED/GPIO go to rosbridge!)'}  "
+          f"ROS2_WEBSOCKET_URL={os.environ.get('ROS2_WEBSOCKET_URL') or 'ws://192.168.4.1:9090 (default)'}  "
+          f"DEXI_ALL={os.environ.get('DEXI_ALL') or '0'}  "
+          f"DEXI_DEBUG={os.environ.get('DEXI_DEBUG', '1')}",
+          flush=True)
     ros, tabs, dash = build()
     run_all = os.environ.get("DEXI_ALL") == "1"
     ros.start()
+    print(f"[main] rosbridge connected: {ros.connected}", flush=True)
     for tab in tabs:
         if getattr(tab, "ENABLED", True) or run_all:
             tab.start()
