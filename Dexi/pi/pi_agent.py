@@ -11,12 +11,15 @@ Requests (POST /hw, JSON):
     {"cmd": "led",  "color": "red"}
     {"cmd": "gpio", "pin": 21, "state": true}
 """
+import functools
 import json
 import os
 import sys
 import time
 import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+print = functools.partial(print, flush=True)  # journald pipes are block-buffered
 
 from hardware import LocalHardware
 

@@ -7,10 +7,13 @@ this still imports on a laptop for tests.
 CALIBRATION: the physical world needs tuning a code port can't see. Adjust
 GPIO_PINS, LED_PIN, LED_COUNT, LED_BRIGHTNESS, and COLORS for your rig.
 """
+import functools
 import os
 import sys
 import time
 import traceback
+
+print = functools.partial(print, flush=True)  # journald pipes are block-buffered
 
 # --- calibration knobs --------------------------------------------------------
 # The backup's write-gpio nodes used BCM pin numbers directly (21, 24, and pin 1
