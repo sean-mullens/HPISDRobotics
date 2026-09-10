@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
-# One command to bring up the whole Pi side. Run on the DEXI Raspberry Pi:
+# Manual / dev start of the Pi side. Normally pi_agent.py runs as
+# dexi-agent.service (installed by pi/install.sh) and you don't need this.
+# Use this when you want rosbridge too, or to run the agent in the foreground:
+#     sudo systemctl stop dexi-agent      # free :8080 first
 #     bash ~/Dexi/pi/pi.sh
 #
 # Starts, in order, whatever it can find:
@@ -8,6 +11,13 @@
 #
 # On the laptop:  DEXI_PI_URL=http://<this-pi-ip>:8080 python main.py
 cd "$(dirname "$0")"
+
+# --- don't fight the service --------------------------------------------------
+if systemctl is-active --quiet dexi-agent.service; then
+    echo "[pi.sh] dexi-agent.service is running (it already serves :8080)."
+    echo "[pi.sh] stop it first if you want a foreground run:  sudo systemctl stop dexi-agent"
+    exit 1
+fi
 
 # --- source ROS 2 if present ------------------------------------------------
 for s in /opt/ros/*/setup.bash "$HOME"/*_ws/install/setup.bash \

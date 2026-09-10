@@ -6,30 +6,38 @@ with `DEXI_ALL=1`.
 
 ## Run it
 
-`install.sh` is one-time per machine and auto-detects laptop vs. Pi. After that:
+`pi/install.sh` is one-time per machine and auto-detects laptop vs. Pi. After that:
 
 ```
     laptop                                    Pi (192.168.4.1)
     ------                                    ----------------
-    bash install.sh                           bash install.sh      } once
-    DEXI_PI_URL=http://192.168.4.1:8080 \     bash pi/pi.sh        } every run
-      python3 backend/main.py
+    bash pi/install.sh                        bash pi/install.sh   } once
+    DEXI_PI_URL=http://192.168.4.1:8080 \     (dexi-agent.service starts
+      python3 backend/main.py                  pi_agent.py on every boot)
 ```
+
+On the Pi, `pi/install.sh` also **disables Node-RED** (the old `:8080` dashboard —
+this port is what replaces it) and installs `dexi-agent.service`, so the hardware
+agent is up after every reboot with nothing to launch by hand. Check it with
+`systemctl status dexi-agent` / `journalctl -u dexi-agent -f`.
 
 `main.py` opens the dashboard in your browser automatically
 (`http://127.0.0.1:1881/` — one page, all tabs). That's it.
 
-- **Copy to the Pi:** `scp -r Dexi dexi@192.168.4.1:~/` (join the Pi's WiFi first).
+- **Copy to the Pi:** `scp -r Dexi dexi@192.168.4.1:~/` (join the Pi's WiFi first),
+  or drop the `Dexi/` folder on the SD card's `bootfs` partition and, once booted,
+  `cp -r /boot/firmware/Dexi ~/Dexi`.
 - **No Pi / desk testing:** skip the Pi column and the `DEXI_PI_URL` prefix — just
   `python3 backend/main.py`. The dashboard runs; hardware calls become log lines.
 - `DEXI_NO_BROWSER=1` to not auto-open. `DEXI_UI_PORT=…` to change the port.
 
 ## What works without the Pi's ROS stack
 
-`pi.sh` always starts `pi_agent.py` (stdlib only, no install) which drives the
-**LED ring** and **GPIO / laser** over HTTP from the laptop.
+`pi_agent.py` (stdlib only, no install) drives the **LED ring** and **GPIO /
+laser** over HTTP from the laptop. `pi/install.sh` runs it as `dexi-agent.service`;
+`pi/pi.sh` is the manual/foreground alternative (stop the service first).
 
-It *also* starts `rosbridge_server` **if it's installed** on the Pi — that's what
+`pi.sh` *also* starts `rosbridge_server` **if it's installed** on the Pi — that's what
 the **camera feed, battery, AprilTag/YOLO and PX4** widgets need. Without it they
 stay blank (no crash). Install it on the Pi with:
 
@@ -44,7 +52,6 @@ and bring up the DEXI / PX4 ROS nodes that publish `/cam0/...`, `/fmu/out/...`,
 
 ```
 Dexi/
-├── install.sh        one-time deps setup; auto-detects laptop vs. Pi
 ├── backend/          runs on the laptop  (python backend/main.py)
 │   ├── main.py           entry point: builds the flows, dashboard, rosbridge
 │   ├── dashboard.py      the ui_* nodes — Flask + server-sent events
@@ -58,10 +65,13 @@ Dexi/
 │   └── DexiNodeBackup.json   the archived original flow, reference only
 ├── frontend/
 │   └── dashboard.html    the single page main.py serves at /
-└── pi/               copied to the Pi, run there  (bash ~/Dexi/pi/pi.sh)
-    ├── pi.sh            starts rosbridge (if installed) + pi_agent.py as root
-    ├── pi_agent.py      HTTP agent on :8080 — receives led / gpio from the laptop
-    └── hardware.py      gpiozero + neopixel/rpi_ws281x drivers; calibration knobs on top
+└── pi/               copied to the Pi  (bash ~/Dexi/pi/install.sh once)
+    ├── install.sh          one-time: deps, disable Node-RED, install the service
+    ├── nuke-nodered.sh     disables every way the DEXI image autostarts Node-RED
+    ├── dexi-agent.service  systemd unit — runs pi_agent.py on :8080 every boot
+    ├── pi.sh               manual/foreground run + rosbridge (stop the service first)
+    ├── pi_agent.py         HTTP agent on :8080 — receives led / gpio from the laptop
+    └── hardware.py         gpiozero + neopixel/rpi_ws281x drivers; calibration knobs on top
 ```
 
 | flows/ module | backup tab |

@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # One-time setup. Run once on each machine, then use the normal start command:
 #
-#   laptop:  bash install.sh   ->  python3 backend/main.py
-#   Pi:      bash install.sh   ->  bash pi/pi.sh
+#   laptop:  bash pi/install.sh   ->  python3 backend/main.py
+#   Pi:      bash pi/install.sh   ->  the dexi-agent service starts on every boot
 #
 # Auto-detects which side it's on. Safe to re-run.
 set -e
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/.."          # repo root (this script lives in pi/)
 
-chmod +x install.sh pi/pi.sh 2>/dev/null || true
+chmod +x pi/install.sh pi/pi.sh pi/nuke-nodered.sh 2>/dev/null || true
 
 pip_install() {   # cope with python.org / Homebrew / PEP-668 Debian pythons
     python3 -m pip install "$@" \
@@ -59,5 +59,19 @@ else
     echo "[install]   a ROS 2 install + 'sudo apt install ros-\$ROS_DISTRO-rosbridge-suite', then re-run"
 fi
 
+# 3. shift off Node-RED - stop it autostarting, free :8080
+echo "[install] disabling Node-RED autostart (was the old :8080 dashboard)"
+bash pi/nuke-nodered.sh || echo "[install] nuke-nodered reported a problem - check :8080 by hand"
+
+# 4. install the hardware agent as a boot service (Node-RED's replacement)
+echo "[install] installing dexi-agent.service (starts pi_agent.py on every boot)"
+sudo cp pi/dexi-agent.service /etc/systemd/system/dexi-agent.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now dexi-agent.service
+sleep 1
+sudo systemctl --no-pager --lines=0 status dexi-agent.service || true
+
 echo
-echo "[install] done.  Start it with:  bash pi/pi.sh"
+echo "[install] done.  The agent runs on :8080 now and after every reboot."
+echo "[install]   logs:    journalctl -u dexi-agent -f"
+echo "[install]   manual:  bash pi/pi.sh   (stop the service first: sudo systemctl stop dexi-agent)"
