@@ -12,14 +12,15 @@ with `DEXI_ALL=1`.
     laptop                                    Pi (192.168.4.1)
     ------                                    ----------------
     bash pi/install.sh                        bash pi/install.sh   } once
-    DEXI_PI_URL=http://192.168.4.1:8080 \     (dexi-agent.service starts
+    DEXI_PI_URL=http://192.168.4.1:8088 \     (dexi-agent.service starts
       python3 backend/main.py                  pi_agent.py on every boot)
 ```
 
-On the Pi, `pi/install.sh` also **disables Node-RED** (the old `:8080` dashboard —
-this port is what replaces it) and installs `dexi-agent.service`, so the hardware
-agent is up after every reboot with nothing to launch by hand. Check it with
-`systemctl status dexi-agent` / `journalctl -u dexi-agent -f`.
+On the Pi, `pi/install.sh` also **stops the Node-RED container**
+(`droneblocks/dexi-node-red`, `restart=no`) and installs `dexi-agent.service`, so
+the hardware agent is up after every reboot with nothing to launch by hand. The
+agent listens on **:8088** (`:8080` is code-server on the DEXI image). Check it
+with `systemctl status dexi-agent` / `journalctl -u dexi-agent -f`.
 
 `main.py` opens the dashboard in your browser automatically
 (`http://127.0.0.1:1881/` — one page, all tabs). That's it.
@@ -68,9 +69,9 @@ Dexi/
 └── pi/               copied to the Pi  (bash ~/Dexi/pi/install.sh once)
     ├── install.sh          one-time: deps, disable Node-RED, install the service
     ├── nuke-nodered.sh     disables every way the DEXI image autostarts Node-RED
-    ├── dexi-agent.service  systemd unit — runs pi_agent.py on :8080 every boot
+    ├── dexi-agent.service  systemd unit — runs pi_agent.py on :8088 every boot
     ├── pi.sh               manual/foreground run + rosbridge (stop the service first)
-    ├── pi_agent.py         HTTP agent on :8080 — receives led / gpio from the laptop
+    ├── pi_agent.py         HTTP agent on :8088 — receives led / gpio from the laptop
     └── hardware.py         gpiozero + neopixel/rpi_ws281x drivers; calibration knobs on top
 ```
 

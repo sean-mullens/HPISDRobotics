@@ -1,10 +1,11 @@
 """Runs on the DEXI Raspberry Pi. Receives hardware commands from the laptop's
 main.py over HTTP and drives GPIO + the LED ring via hardware.py.
 
-    bash ~/Dexi/pi/pi.sh          # normal way to start it (as root, + rosbridge)
-    python3 pi_agent.py           # or bare: listen on 0.0.0.0:8080
+    (dexi-agent.service runs this on every boot; port from DEXI_AGENT_PORT)
+    python3 pi_agent.py           # bare: listen on 0.0.0.0:8088
+    DEXI_AGENT_PORT=9000 python3 pi_agent.py
 
-On the laptop, point main.py at this:  DEXI_PI_URL=http://<pi-ip>:8080 python main.py
+On the laptop, point main.py at this:  DEXI_PI_URL=http://<pi-ip>:8088 python main.py
 
 Requests (POST /hw, JSON):
     {"cmd": "led",  "color": "red"}
@@ -50,6 +51,6 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    port = int(os.environ.get("DEXI_AGENT_PORT", "8080"))
+    port = int(os.environ.get("DEXI_AGENT_PORT", "8088"))  # 8080 is code-server on the DEXI image
     print(f"[pi_agent] listening on 0.0.0.0:{port}")
     ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()

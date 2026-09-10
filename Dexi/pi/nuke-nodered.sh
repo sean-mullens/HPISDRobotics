@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 # Permanently stop Node-RED from starting on this Pi. The DEXI/DroneBlocks image
-# can autostart it several ways - this checks all of them, disables what it
-# finds, and kills the running process so :8080 is free for the DEXI agent.
+# ships it as a docker container (droneblocks/dexi-node-red); older setups used
+# systemd / pm2 / rc.local / cron. This checks all of them and disables what it
+# finds.
 #
 # It DISABLES, never deletes - re-enable later with the printed command if needed.
+# It does NOT touch :8080 (that's code-server on this image, not Node-RED) - the
+# DEXI agent runs on :8088.
 #
 #   bash ~/Dexi/pi/nuke-nodered.sh
 set -u
@@ -64,17 +67,11 @@ for who in "" "sudo"; do
     fi
 done
 
-# 6. kill whatever is still on :8080 ----------------------------------------
-pid=$(sudo ss -ltnp 'sport = :8080' 2>/dev/null | grep -oP 'pid=\K[0-9]+' | head -1)
-if [ -n "${pid:-}" ]; then
-    cmd=$(ps -o cmd= -p "$pid" 2>/dev/null)
-    say "killing pid $pid still on :8080  ($cmd)"
-    sudo kill "$pid" 2>/dev/null; sleep 1
-    sudo kill -9 "$pid" 2>/dev/null || true
-fi
-
-if sudo ss -ltnp 'sport = :8080' 2>/dev/null | grep -q :8080; then
-    say "WARNING: something is STILL on :8080 - inspect with: sudo ss -ltnp 'sport = :8080'"
+# 6. report anything still calling itself node-red --------------------------
+leftover=$(pgrep -af 'node-red' | grep -v nuke-nodered || true)
+if [ -n "$leftover" ]; then
+    say "still-running node-red process(es) - track down what launched them:"
+    printf '  %s\n' "$leftover"
     exit 1
 fi
-say "done - :8080 is free."
+say "done - no node-red autostart left."

@@ -9,7 +9,8 @@ StartLimitIntervalSec=0
 # NeoPixel needs /dev/mem -> root. Runs the same script pi.sh runs by hand.
 ExecStart=/usr/bin/python3 /home/dexi/Dexi/pi/pi_agent.py
 WorkingDirectory=/home/dexi/Dexi/pi
-Environment=DEXI_AGENT_PORT=8080
+# 8080 is taken by code-server on the DEXI image; 8088 is ours
+Environment=DEXI_AGENT_PORT=8088
 Restart=on-failure
 RestartSec=5
 User=root

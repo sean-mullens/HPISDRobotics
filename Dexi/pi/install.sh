@@ -22,7 +22,7 @@ if ! grep -qi raspberry /proc/device-tree/model 2>/dev/null; then
     pip_install -r backend/requirements.txt
     echo
     echo "[install] done.  Start it with:"
-    echo "    DEXI_PI_URL=http://192.168.4.1:8080 python3 backend/main.py"
+    echo "    DEXI_PI_URL=http://192.168.4.1:8088 python3 backend/main.py"
     exit 0
 fi
 
@@ -59,9 +59,9 @@ else
     echo "[install]   a ROS 2 install + 'sudo apt install ros-\$ROS_DISTRO-rosbridge-suite', then re-run"
 fi
 
-# 3. shift off Node-RED - stop it autostarting, free :8080
-echo "[install] disabling Node-RED autostart (was the old :8080 dashboard)"
-bash pi/nuke-nodered.sh || echo "[install] nuke-nodered reported a problem - check :8080 by hand"
+# 3. shift off Node-RED - stop the container / any other autostart
+echo "[install] disabling Node-RED autostart"
+bash pi/nuke-nodered.sh || echo "[install] nuke-nodered reported a leftover - see its output above"
 
 # 4. install the hardware agent as a boot service (Node-RED's replacement)
 echo "[install] installing dexi-agent.service (starts pi_agent.py on every boot)"
@@ -72,6 +72,6 @@ sleep 1
 sudo systemctl --no-pager --lines=0 status dexi-agent.service || true
 
 echo
-echo "[install] done.  The agent runs on :8080 now and after every reboot."
+echo "[install] done.  The agent runs on :8088 now and after every reboot."
 echo "[install]   logs:    journalctl -u dexi-agent -f"
 echo "[install]   manual:  bash pi/pi.sh   (stop the service first: sudo systemctl stop dexi-agent)"

@@ -2,7 +2,7 @@
 
     python main.py                 # dashboard on http://127.0.0.1:1881/ (opens a browser)
     ROS2_WEBSOCKET_URL=ws://SIM_IP:9090 python main.py
-    DEXI_PI_URL=http://192.168.4.1:8080 python main.py  # LED/GPIO via pi_agent.py on the Pi
+    DEXI_PI_URL=http://192.168.4.1:8088 python main.py  # LED/GPIO via pi_agent.py on the Pi
     DEXI_ALL=1 python main.py       # also start the 4 tabs disabled in the backup
 
 Ports all 9 tabs of "DEXI FINAL BACKUP DECEMBER 5.json". Enabled: April Tag/YOLO

@@ -4,7 +4,7 @@ Left column: the exact request / message dicts the DEXI `led` / `write-gpio` /
 `arm` / `disarm` / `land` Node-RED nodes built.
 
 Right column: a `Dexi` facade the flows call. By default it forwards those to
-rosbridge (faithful to the backup). Set DEXI_PI_URL=http://<pi-ip>:8080 to send
+rosbridge (faithful to the backup). Set DEXI_PI_URL=http://<pi-ip>:8088 to send
 LED/GPIO straight to pi_agent.py on the Pi instead (no ROS needed).
 """
 import json
@@ -56,7 +56,7 @@ def vehicle_command(command, **params):
 class Dexi:
     def __init__(self, ros):
         self.ros = ros
-        # DEXI_PI_URL=http://<pi-ip>:8080 -> send LED/GPIO to pi_agent.py on the Pi.
+        # DEXI_PI_URL=http://<pi-ip>:8088 -> send LED/GPIO to pi_agent.py on the Pi.
         self.pi_url = os.environ.get("DEXI_PI_URL", "").rstrip("/") or None
 
     # -- LED ring (`led` node) --------------------------------------------

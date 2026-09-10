@@ -2,19 +2,23 @@
 # Manual / dev start of the Pi side. Normally pi_agent.py runs as
 # dexi-agent.service (installed by pi/install.sh) and you don't need this.
 # Use this when you want rosbridge too, or to run the agent in the foreground:
-#     sudo systemctl stop dexi-agent      # free :8080 first
+#     sudo systemctl stop dexi-agent
 #     bash ~/Dexi/pi/pi.sh
 #
 # Starts, in order, whatever it can find:
 #   1. rosbridge_server        -> the laptop's telemetry / PX4 widgets get a bridge
 #   2. pi_agent.py (as root)   -> the laptop's LED ring + GPIO / laser buttons
 #
-# On the laptop:  DEXI_PI_URL=http://<this-pi-ip>:8080 python main.py
+# On the laptop:  DEXI_PI_URL=http://<this-pi-ip>:$DEXI_AGENT_PORT python main.py
 cd "$(dirname "$0")"
+
+# 8080 is code-server on the DEXI image - the agent uses 8088 (match the service)
+PORT=${DEXI_AGENT_PORT:-8088}
+export DEXI_AGENT_PORT=$PORT
 
 # --- don't fight the service --------------------------------------------------
 if systemctl is-active --quiet dexi-agent.service; then
-    echo "[pi.sh] dexi-agent.service is running (it already serves :8080)."
+    echo "[pi.sh] dexi-agent.service is running (it already serves :$PORT)."
     echo "[pi.sh] stop it first if you want a foreground run:  sudo systemctl stop dexi-agent"
     exit 1
 fi
@@ -36,6 +40,6 @@ else
     echo "[pi.sh]   install it with:  sudo apt install ros-\$ROS_DISTRO-rosbridge-suite"
 fi
 
-# --- 2. hardware agent on :8080 (foreground, needs root for NeoPixel) -----
-echo "[pi.sh] starting pi_agent.py on :8080 (sudo - NeoPixel needs /dev/mem)"
+# --- 2. hardware agent (foreground, needs root for NeoPixel) --------------
+echo "[pi.sh] starting pi_agent.py on :$PORT (sudo - NeoPixel needs /dev/mem)"
 exec sudo -E python3 pi_agent.py "$@"
