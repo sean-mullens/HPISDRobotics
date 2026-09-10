@@ -40,6 +40,15 @@ if command -v pm2 >/dev/null 2>&1; then
     fi
 fi
 
+# 3b. docker - the droneblocks image runs node-red as a container ------------
+if command -v docker >/dev/null 2>&1; then
+    for c in $(sudo docker ps -a --format '{{.Names}}' 2>/dev/null | grep -Ei 'node-?red'); do
+        say "docker container $c -> restart=no + stop  (undo: sudo docker start $c)"
+        sudo docker update --restart=no "$c" 2>/dev/null
+        sudo docker stop "$c" 2>/dev/null
+    done
+fi
+
 # 4. /etc/rc.local -------------------------------------------------------------
 if [ -f /etc/rc.local ] && grep -qi 'node-red\|nodered' /etc/rc.local; then
     say "commenting node-red lines out of /etc/rc.local (backup: /etc/rc.local.bak)"

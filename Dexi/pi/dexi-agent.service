@@ -2,6 +2,8 @@
 Description=DEXI hardware agent (LED ring + GPIO/laser over HTTP) - Node-RED replacement
 After=network-online.target
 Wants=network-online.target
+# retry forever - never rate-limit ourselves out at boot if :8080 is slow to free
+StartLimitIntervalSec=0
 
 [Service]
 # NeoPixel needs /dev/mem -> root. Runs the same script pi.sh runs by hand.
@@ -9,7 +11,7 @@ ExecStart=/usr/bin/python3 /home/dexi/Dexi/pi/pi_agent.py
 WorkingDirectory=/home/dexi/Dexi/pi
 Environment=DEXI_AGENT_PORT=8080
 Restart=on-failure
-RestartSec=2
+RestartSec=5
 User=root
 
 [Install]
