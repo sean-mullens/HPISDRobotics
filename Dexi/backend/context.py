@@ -6,6 +6,10 @@ the dashboard. This reproduces both with a dict and a pub/sub bus.
 import threading
 from collections import defaultdict
 
+from logsetup import get_logger
+
+log = get_logger("bus")
+
 
 class FlowContext:
     """One per ported tab. Mirrors Node-RED's `flow.get/set/keys`."""
@@ -52,4 +56,4 @@ class Bus:
             try:
                 cb(topic, value)
             except Exception as exc:  # a dead SSE client must not kill a flow
-                print(f"[bus] subscriber error on {topic}: {exc}")
+                log.warning(f"subscriber error on {topic}: {exc}")

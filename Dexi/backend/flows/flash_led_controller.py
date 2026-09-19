@@ -10,10 +10,11 @@ Flow variables preserved: led_caller_statuses, last_led_caller,
 active_led_caller_count, led_loop_state, led_flash_period_ms.
 """
 import threading
-import time
 
-MANUAL_PRIORITY = ["manual_red_state", "manual_green_state", "manual_blue_state"]
-SOURCES = MANUAL_PRIORITY + ["manual_aura_state", "aprilTagState", "yoloState"]
+MANUAL_PRIORITY = ["manual_red_state", "manual_green_state", "manual_blue_state",
+                   "manual_yellow_state", "manual_orange_state", "manual_purple_state"]
+SOURCES = MANUAL_PRIORITY + ["manual_aura_state", "aprilTagState", "yoloState",
+                             "missionImageState"]
 DEFAULT_PERIOD_MS = 200
 
 
@@ -70,6 +71,7 @@ class FlashLedController:
     def start(self):
         self._loop.start()
         self.ctx.bus.emit("flash_period", self.period_ms())
+        self._emit_switches()
 
     # -- caller update ("loop activator" function node) ------------------
     def update(self, source, color):
@@ -93,6 +95,10 @@ class FlashLedController:
             elif source == self.ctx.get("last_led_caller"):
                 self.ctx.set("last_led_caller", "none")
             self.ctx.set("led_caller_statuses", statuses)
+        # The blink loop emits flash_current_color once per phase, so it reads
+        # "blue, off, blue, off" - useless as a headline. This is the colour
+        # being signalled, independent of which half of the blink we're in.
+        self.ctx.bus.emit("flash_signal", self.pick_color())
         self._loop.kick()
 
     def set_external(self, source, color):
@@ -115,6 +121,15 @@ class FlashLedController:
     def set_color_toggle(self, source, color, on):
         """ui_switch "Toggle Flash <colour>" -> "format message" function node."""
         self.update(source, color if on else "black")
+        self._emit_switches()
+
+    def _emit_switches(self):
+        """Publish which manual colours are on, so a reloaded dashboard shows the
+        real switch positions instead of seven unchecked boxes."""
+        statuses = self.ctx.get("led_caller_statuses")
+        self.ctx.bus.emit("flash_state", {
+            src.replace("manual_", "").replace("_state", ""): statuses[src] != "black"
+            for src in MANUAL_PRIORITY + ["manual_aura_state"]})
 
     def set_period(self, ms):
         """ui_slider "LED Flash Period (ms)"."""
@@ -129,6 +144,8 @@ class FlashLedController:
             self.ctx.set("active_led_caller_count", 0)
             self.ctx.set("last_led_caller", "none")
             self._kill()
+        self.ctx.bus.emit("flash_signal", "black")
+        self._emit_switches()
 
     def restart(self):
         """ui_button "Restart LED Loop"."""

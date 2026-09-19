@@ -7,7 +7,7 @@
 #
 # Starts, in order, whatever it can find:
 #   1. rosbridge_server        -> the laptop's telemetry / PX4 widgets get a bridge
-#   2. pi_agent.py (as root)   -> the laptop's LED ring + GPIO / laser buttons
+#   2. pi_agent.py (as root)   -> the laptop's LED ring + GPIO commands
 #
 # On the laptop:  DEXI_PI_URL=http://<this-pi-ip>:$DEXI_AGENT_PORT python main.py
 cd "$(dirname "$0")"

@@ -1,2 +1,5 @@
 flask>=3.0
 roslibpy>=1.7
+opencv-python>=4.8
+numpy>=1.24
+# optional, only for DEXI_YOLO=1:  ultralytics

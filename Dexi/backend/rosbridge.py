@@ -8,20 +8,15 @@ no-op when the bridge is unreachable so the dashboard still runs.
 URL comes from ROS2_WEBSOCKET_URL (default ws://192.168.4.1:9090), same as the backup.
 """
 import os
-import sys
 import threading
-import time
 from urllib.parse import urlparse
 
 import roslibpy
 
+from logsetup import get_logger
+
 DEFAULT_URL = "ws://192.168.4.1:9090"
-DEBUG = os.environ.get("DEXI_DEBUG", "1") != "0"
-
-
-def _dbg(*a):
-    if DEBUG:
-        print(f"[{time.strftime('%H:%M:%S')}] [ros]", *a, file=sys.stderr, flush=True)
+log = get_logger("ros")
 
 
 class RosBridge:
@@ -41,7 +36,7 @@ class RosBridge:
         # a 10 Hz heartbeat loop with no bridge would flood the console; log once.
         if key not in self._offline_logged:
             self._offline_logged.add(key)
-            print(f"[ros] (offline) {msg} — silencing repeats for {key}")
+            log.info(f"(offline) {msg} — silencing repeats for {key}")
 
     # -- lifecycle -----------------------------------------------------------
     def start(self):
@@ -51,7 +46,7 @@ class RosBridge:
         try:
             self._client.run(timeout=5)
         except Exception as exc:
-            print(f"[ros] bridge not up ({exc}); retrying in background")
+            log.warning(f"bridge not up ({exc}); retrying in background")
 
     def stop(self):
         try:
@@ -97,7 +92,7 @@ class RosBridge:
             topic.subscribe(callback)
             with self._lock:
                 self._topics[name] = topic
-            print(f"[ros] subscribed {name} ({mtype})")
+            log.info(f"subscribed {name} ({mtype})")
 
         if self.connected:
             attach()
@@ -133,13 +128,13 @@ class RosBridge:
         svc.call(
             roslibpy.ServiceRequest(request or {}),
             callback or (lambda r: None),
-            lambda e: print(f"[ros] service {service_name} error: {e}"),
+            lambda e: log.warning(f"service {service_name} error: {e}"),
         )
 
     def call_dexi(self, payload, callback=None):
         """Accept the {serviceName, serviceType, serviceRequest} dict the DEXI
         `led` / `write-gpio` nodes produced."""
-        _dbg(f"call_dexi {payload['serviceName']} <- {payload.get('serviceRequest', {})}  "
+        log.debug(f"call_dexi {payload['serviceName']} <- {payload.get('serviceRequest', {})}  "
              f"(bridge connected: {self.connected})")
         self.call_service(payload["serviceName"], payload["serviceType"],
                           payload.get("serviceRequest", {}), callback)

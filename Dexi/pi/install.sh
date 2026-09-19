@@ -7,6 +7,7 @@
 # Auto-detects which side it's on. Safe to re-run.
 set -e
 cd "$(dirname "$0")/.."          # repo root (this script lives in pi/)
+ROOT=$(pwd)
 
 chmod +x pi/install.sh pi/pi.sh pi/nuke-nodered.sh 2>/dev/null || true
 
@@ -53,9 +54,9 @@ if command -v ros2 >/dev/null && ros2 pkg prefix rosbridge_server >/dev/null 2>&
 elif [ -n "$ROS_DISTRO" ]; then
     echo "[install] installing ros-$ROS_DISTRO-rosbridge-suite"
     sudo apt-get install -y "ros-$ROS_DISTRO-rosbridge-suite" \
-        || echo "[install] couldn't install rosbridge - LED + laser still work; camera/telemetry/PX4 stay blank"
+        || echo "[install] couldn't install rosbridge - LED still works; camera/telemetry/PX4 stay blank"
 else
-    echo "[install] no ROS 2 found - LED + laser will work; camera/telemetry/PX4 widgets need"
+    echo "[install] no ROS 2 found - LED will work; camera/telemetry/PX4 widgets need"
     echo "[install]   a ROS 2 install + 'sudo apt install ros-\$ROS_DISTRO-rosbridge-suite', then re-run"
 fi
 
@@ -63,15 +64,40 @@ fi
 echo "[install] disabling Node-RED autostart"
 bash pi/nuke-nodered.sh || echo "[install] nuke-nodered reported a leftover - see its output above"
 
-# 4. install the hardware agent as a boot service (Node-RED's replacement)
-echo "[install] installing dexi-agent.service (starts pi_agent.py on every boot)"
-sudo cp pi/dexi-agent.service /etc/systemd/system/dexi-agent.service
+# 4. install the hardware agent as a boot service (Node-RED's replacement).
+#    The unit is GENERATED, not shipped: hardcoding /home/<user>/<dir> breaks on
+#    any Pi whose login or checkout path differs from whoever wrote the file.
+PORT=${DEXI_AGENT_PORT:-8088}
+echo "[install] installing dexi-agent.service (runs pi_agent.py from $ROOT/pi on every boot)"
+sudo tee /etc/systemd/system/dexi-agent.service >/dev/null <<EOF
+[Unit]
+Description=DEXI hardware agent (LED ring + GPIO over HTTP) - Node-RED replacement
+After=network-online.target
+Wants=network-online.target
+# retry forever - never rate-limit ourselves out at boot if the port is slow to free
+StartLimitIntervalSec=0
+
+[Service]
+# NeoPixel needs /dev/mem -> root. Runs the same script pi.sh runs by hand.
+ExecStart=/usr/bin/python3 $ROOT/pi/pi_agent.py
+WorkingDirectory=$ROOT/pi
+# 8080 is taken by code-server on the DEXI image; 8088 is ours
+Environment=DEXI_AGENT_PORT=$PORT
+# so [hw] output reaches journald live, not stuck in a pipe buffer
+Environment=PYTHONUNBUFFERED=1
+Restart=on-failure
+RestartSec=5
+User=root
+
+[Install]
+WantedBy=multi-user.target
+EOF
 sudo systemctl daemon-reload
 sudo systemctl enable --now dexi-agent.service
 sleep 1
 sudo systemctl --no-pager --lines=0 status dexi-agent.service || true
 
 echo
-echo "[install] done.  The agent runs on :8088 now and after every reboot."
+echo "[install] done.  The agent runs on :$PORT now and after every reboot."
 echo "[install]   logs:    journalctl -u dexi-agent -f"
 echo "[install]   manual:  bash pi/pi.sh   (stop the service first: sudo systemctl stop dexi-agent)"

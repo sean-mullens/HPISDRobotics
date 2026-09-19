@@ -7,23 +7,24 @@ Sections marked (disabled) port tabs that were disabled in the backup - their
 flows only `.start()` when DEXI_ALL=1.
 """
 import json
-import os
 import queue
-import sys
-import time
 import traceback
 from pathlib import Path
 
 from flask import Flask, Response, request
 
-DEBUG = os.environ.get("DEXI_DEBUG", "1") != "0"
+from logsetup import get_logger
+
+log = get_logger("dash")
+
+PAGE_PATH = Path(__file__).resolve().parent.parent / "frontend" / "dashboard.html"
 
 
-def _dbg(*a):
-    if DEBUG:
-        print(f"[{time.strftime('%H:%M:%S')}] [dash]", *a, file=sys.stderr, flush=True)
-
-PAGE = (Path(__file__).resolve().parent.parent / "frontend" / "dashboard.html").read_text()
+def _page():
+    """Re-read per request. Caching it at import means every dashboard.html
+    edit needs a backend restart to show up - a whole afternoon of "why isn't
+    my change appearing". One small disk read per page load is cheaper."""
+    return PAGE_PATH.read_text()
 
 
 
@@ -35,24 +36,24 @@ class Dashboard:
         self.port = port
         self._clients = []
         self.app = Flask(__name__)
-        self.app.add_url_rule("/", "index", lambda: PAGE)
+        self.app.add_url_rule("/", "index", _page)
         self.app.add_url_rule("/action", "action", self._action, methods=["POST"])
         self.app.add_url_rule("/events", "events", self._events)
         bus.on("*", self._fanout)
-        _dbg(f"handlers registered: {sorted(self.handlers)}")
+        log.info(f"handlers registered: {sorted(self.handlers)}")
 
     def _action(self):
         body = request.get_json(force=True, silent=True) or {}
         action, value = body.get("action"), body.get("value")
         handler = self.handlers.get(action)
         if not handler:
-            _dbg(f"/action {action!r} -> NO HANDLER (known: {sorted(self.handlers)})")
+            log.warning(f"/action {action!r} -> NO HANDLER (known: {sorted(self.handlers)})")
             return ("unknown action", 404)
-        _dbg(f"/action {action!r} value={value!r} -> {handler}")
+        log.debug(f"/action {action!r} value={value!r} -> {handler}")
         try:
             handler(value)
         except Exception as exc:
-            _dbg(f"/action {action!r} raised {type(exc).__name__}: {exc}\n"
+            log.error(f"/action {action!r} raised {type(exc).__name__}: {exc}\n"
                  + traceback.format_exc())
             return (f"handler error: {exc}", 500)
         return ("ok", 200)

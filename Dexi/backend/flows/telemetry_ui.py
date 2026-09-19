@@ -28,9 +28,12 @@ class TelemetryUI:
     name = "Telemetry UI"
     ENABLED = True
 
-    def __init__(self, ctx, ros):
+    def __init__(self, ctx, ros, frame_sink=None):
         self.ctx = ctx
         self.ros = ros
+        # one subscription, two consumers: the dashboard <img> and the
+        # detector. Subscribing twice would double the camera bandwidth.
+        self.frame_sink = frame_sink
         ctx.set("awaitingFreezeFrame", False)
 
     def start(self):
@@ -49,7 +52,10 @@ class TelemetryUI:
         if not data:
             return
         uri = f"data:image/jpeg;base64,{data}"
-        self.ctx.bus.emit("camera_frame", uri)
+        # the detector republishes the frame it actually analysed, so that the
+        # overlay boxes line up; only publish here when it is not running.
+        if self.frame_sink is None or not self.frame_sink(data):
+            self.ctx.bus.emit("camera_frame", uri)
         if self.ctx.get("awaitingFreezeFrame"):
             self.ctx.set("awaitingFreezeFrame", False)
             self.ctx.bus.emit("camera_freeze", uri)

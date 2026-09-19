@@ -6,6 +6,7 @@ backup's "takeoff" function node). Gated off by ENABLED.
 
 Flow variables preserved: drone_latitude, drone_longitude, drone_altitude.
 """
+from dexi import CMD_NAV_TAKEOFF
 
 
 class PX4ArmTakeoffLand:
@@ -39,7 +40,7 @@ class PX4ArmTakeoffLand:
     def takeoff(self):
         alt = self.ctx.get("drone_altitude")
         self.dexi.vehicle_command(
-            22, param1=-1, param2=0, param3=0, param4=0,
+            CMD_NAV_TAKEOFF, param1=-1, param2=0, param3=0, param4=0,
             param5=self.ctx.get("drone_latitude"),
             param6=self.ctx.get("drone_longitude"),
             param7=(alt + 3) if alt is not None else None,

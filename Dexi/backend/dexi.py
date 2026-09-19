@@ -9,16 +9,12 @@ LED/GPIO straight to pi_agent.py on the Pi instead (no ROS needed).
 """
 import json
 import os
-import sys
 import time
 import urllib.request
 
-DEBUG = os.environ.get("DEXI_DEBUG", "1") != "0"
+from logsetup import get_logger
 
-
-def _dbg(*a):
-    if DEBUG:
-        print(f"[{time.strftime('%H:%M:%S')}] [dexi]", *a, file=sys.stderr, flush=True)
+log = get_logger("dexi")
 
 VEHICLE_COMMAND_TOPIC = "/fmu/in/vehicle_command"
 VEHICLE_COMMAND_TYPE = "px4_msgs/msg/VehicleCommand"
@@ -68,14 +64,14 @@ class Dexi:
         # DEXI_PI_URL=http://<pi-ip>:8088 -> send LED/GPIO to pi_agent.py on the Pi.
         self.pi_url = os.environ.get("DEXI_PI_URL", "").rstrip("/") or None
         if self.pi_url:
-            _dbg(f"routing LED/GPIO -> Pi agent at {self.pi_url}/hw")
+            log.debug(f"routing LED/GPIO -> Pi agent at {self.pi_url}/hw")
         else:
-            _dbg("routing LED/GPIO -> rosbridge (DEXI_PI_URL not set); "
+            log.debug("routing LED/GPIO -> rosbridge (DEXI_PI_URL not set); "
                  "if the bridge is down these are silent no-ops")
 
     # -- LED ring (`led` node) --------------------------------------------
     def led_color(self, color):
-        _dbg(f"led_color({color!r})  route={'pi' if self.pi_url else 'ros'}")
+        log.debug(f"led_color({color!r})  route={'pi' if self.pi_url else 'ros'}")
         if self.pi_url:
             _post(self.pi_url, {"cmd": "led", "color": color})
         else:
@@ -83,7 +79,7 @@ class Dexi:
 
     # -- GPIO (`write-gpio` node) --------------------------------------
     def gpio(self, pin, state, board="dexi5"):
-        _dbg(f"gpio(pin={pin}, state={state})  route={'pi' if self.pi_url else 'ros'}")
+        log.debug(f"gpio(pin={pin}, state={state})  route={'pi' if self.pi_url else 'ros'}")
         if self.pi_url:
             _post(self.pi_url, {"cmd": "gpio", "pin": int(pin), "state": bool(state)})
         else:
@@ -91,7 +87,7 @@ class Dexi:
 
     # -- PX4 (`arm` / `disarm` / `land` nodes, `ros2-publish`) -----------
     def vehicle_command(self, command, **params):
-        _dbg(f"vehicle_command(cmd={command}, {params})  -> rosbridge "
+        log.debug(f"vehicle_command(cmd={command}, {params})  -> rosbridge "
              f"publish {VEHICLE_COMMAND_TOPIC}")
         self.ros.publish(VEHICLE_COMMAND_TOPIC, VEHICLE_COMMAND_TYPE,
                          vehicle_command(command, **params))
@@ -121,9 +117,8 @@ def _post(base_url, payload):
             headers={"Content-Type": "application/json"})
         resp = urllib.request.urlopen(req, timeout=2)
         body = resp.read().decode(errors="replace")
-        _dbg(f"POST {url} {payload} -> HTTP {resp.status} {body!r} "
+        log.debug(f"POST {url} {payload} -> HTTP {resp.status} {body!r} "
              f"({(time.time()-t0)*1000:.0f} ms)")
     except Exception as exc:
-        _dbg(f"POST {url} {payload} -> FAILED after {(time.time()-t0)*1000:.0f} ms: "
+        log.warning(f"POST {url} {payload} -> FAILED after {(time.time()-t0)*1000:.0f} ms: "
              f"{type(exc).__name__}: {exc}")
-        print(f"[pi] {payload} -> {exc}")
