@@ -2,50 +2,157 @@
 <style>
  body{font:14px system-ui;margin:0;background:#fafafa;color:#111}
  h2{background:#0094CE;color:#fff;margin:0;padding:8px 12px;font-size:15px}
+ h2 small{opacity:.7;font-weight:normal}
  .group{border:1px solid #ddd;background:#fff;margin:10px;padding:10px;border-radius:4px}
  button{padding:6px 12px;margin:3px;border:0;border-radius:3px;background:#0094CE;color:#fff;cursor:pointer}
  button.off{background:#333}
  label{display:inline-block;margin:4px 8px 4px 0}
  .val{font-weight:bold}
- #cam{max-width:640px;transform:scaleX(-1)}
+ #cam,#freeze{max-width:640px;display:block;margin-top:6px;transform:scaleX(-1)}
  .led{display:inline-block;width:14px;height:14px;border-radius:50%;background:#888;vertical-align:middle}
  table.map td input{width:34px;text-align:center}
 </style>
+
 <h2>LED Demo</h2>
 <div class=group>
  <button onclick="act('led_demo_purple')">Purple LED</button>
  <button onclick="act('led_demo_teal')">Teal LED</button>
+ <button onclick="act('led_demo_pink')">Pink LED</button>
+ <button onclick="act('led_demo_rainbow')">Rainbow Effect</button>
+ <button onclick="act('led_demo_galaxy')">Galaxy Effect</button>
  <button class=off onclick="act('led_demo_off')">LED Off</button>
 </div>
 
-<h2>Manual LED</h2>
+<h2>April Tag / YOLO Scanner</h2>
 <div class=group>
- <label><input type=checkbox onchange="act('flash_red',this.checked)"> Toggle Flash Red (Cop Car | Dog)</label><br>
- <label><input type=checkbox onchange="act('flash_green',this.checked)"> Toggle Flash Green (Motorbike | Bird)</label><br>
- <label><input type=checkbox onchange="act('flash_blue',this.checked)"> Toggle Flash Blue (Truck | Cat)</label><br>
- <label><input type=checkbox onchange="act('flash_magenta',this.checked)"> Toggle AURA FARMING</label><br>
- <label>LED Flash Period (ms)
-   <input type=range min=1 max=2000 step=20 value=100
-          oninput="p.textContent=this.value" onchange="act('flash_period',+this.value)"></label>
- <span class=val id=p>100</span><br>
- Current Manual Color Selected: <span class=val id=flash_current_color>red</span><br>
- <button class=off onclick="act('flash_master_off')">Turn off LEDs</button>
+ <label><input type=checkbox onchange="act('scan_apriltag_enable',this.checked)"> Enable April Tag Scanning</label><br>
+ April Tag Detected: <span class=val id=apriltag_status>-</span><br>
+ <label><input type=checkbox onchange="act('scan_yolo_enable',this.checked)"> Enable YOLO Scanning</label><br>
+ Last Animal/Vehicle Detected: <span class=val id=yolo_status>-</span><br>
+ <label>Confidence Threshold
+   <input type=range min=0 max=100 step=1 value=30
+          oninput="yolo_threshold.textContent=this.value" onchange="act('scan_threshold',+this.value)"></label>
+ <span class=val id=yolo_threshold>30</span> %
 </div>
 
-<h2>Camera / April Tag / Servo</h2>
+<h2>Phase 1 Route (2026)</h2>
 <div class=group>
- <label><input type=checkbox onchange="act('apriltag_enable',this.checked)"> Enable April Tag Scanning</label><br>
- April Tag Detected: <span class=val id=apriltag_status>-</span><br>
+ Next checkpoint ID: <span class=val id=route_next_id>-</span> &nbsp;
+ Full-route bonus eligible: <span class=val id=route_bonus_eligible>-</span><br>
+ <button onclick="act('route_reset')">Reset Route</button>
+ <button class=off onclick="act('route_mark_manual')">Mark Manual Intervention</button><br>
+ <button onclick="act('ro_run_route')">Run Autonomous Route</button>
+ <button class=off onclick="act('ro_stop_route')">Stop Route</button>
+</div>
+
+<h2>Mission Image Scanner (2026)</h2>
+<div class=group>
+ <label><input type=checkbox onchange="act('mission_scan_enable',this.checked)"> Enable Mission Image Scanning</label><br>
+ Wheat/Water/Gas/Toxic/Bridge: <span class=val id=mission_image_status>-</span>
+</div>
+
+<h2>Flash LED New</h2>
+<div class=group>
+ <label><input type=checkbox onchange="act('flash_red',this.checked)"> Toggle Flash Red</label><br>
+ <label><input type=checkbox onchange="act('flash_green',this.checked)"> Toggle Flash Green</label><br>
+ <label><input type=checkbox onchange="act('flash_blue',this.checked)"> Toggle Flash Blue</label><br>
+ <label><input type=checkbox onchange="act('flash_yellow',this.checked)"> Toggle Flash Yellow</label><br>
+ <label><input type=checkbox onchange="act('flash_orange',this.checked)"> Toggle Flash Orange</label><br>
+ <label><input type=checkbox onchange="act('flash_purple',this.checked)"> Toggle Flash Purple</label><br>
+ <label><input type=checkbox onchange="act('flash_magenta',this.checked)"> Toggle AURA FARMING (Magenta)</label><br>
+ <label>LED Flash Period (ms)
+   <input type=range min=1 max=2000 step=20 value=200
+          oninput="flash_period.textContent=this.value" onchange="act('flash_period',+this.value)"></label>
+ <span class=val id=flash_period>200</span><br>
+ Current Color: <span class=val id=flash_current_color>-</span><br>
+ <button class=off onclick="act('flash_master_off')">LED Loop Kill Switch</button>
+ <button onclick="act('flash_restart')">Restart LED Loop</button>
+</div>
+
+<h2>Container Pusher Motors</h2>
+<div class=group>
  <button onclick="act('servo_extend')">Servo Extend</button>
  <button onclick="act('servo_retract')">Servo Retract</button>
- <span>Servo Extension <span class=led id=servo_extended></span></span><br>
- <img id=cam alt="camera feed">
+ <span>Servo Extension <span class=led id=servo_extended></span></span>
+ <button class=off onclick="act('servo_show_vars')">Log Flow Vars</button>
 </div>
 
-<h2>Telemetry</h2>
+<h2>Laser <small>(disabled - AVR_ALL=1)</small></h2>
+<div class=group>
+ <label><input type=checkbox onchange="act('laser_toggle',this.checked)"> Laser Toggle</label><br>
+ <button onclick="act('laser_on')">laser on</button>
+ <button class=off onclick="act('laser_off')">laser off</button>
+ <button onclick="act('laser_fire')">fire laser repeatedly</button>
+</div>
+
+<h2>Compute Kit bring-up <small>(disabled - AVR_ALL=1)</small></h2>
+<div class=group>
+ <button onclick="act('ck_servo_open')">Servo 0 Open</button>
+ <button onclick="act('ck_servo_close')">Servo 0 Close</button>
+ <label>Servo 1 Slider
+   <input type=range min=0 max=180 step=1 value=90
+          oninput="ck_servo_angle.textContent=this.value" onchange="act('ck_servo_slider',+this.value)"></label>
+ <span class=val id=ck_servo_angle>90</span><br>
+ <button onclick="act('ck_gpio_high')">GPIO 0 High</button>
+ <button class=off onclick="act('ck_gpio_low')">GPIO 0 Low</button>
+ <button onclick="act('ck_laser_pulse')">Pulse KY-008 (pin 15)</button>
+ <span>pulsing <span class=led id=ck_laser_pulsing></span></span>
+</div>
+
+<h2>PX4 Telemetry <small>(disabled - AVR_ALL=1)</small></h2>
+<div class=group>
+ flight mode: <span class=val id=px4tel_mode>-</span><br>
+ battery remaining: <span class=val id=px4tel_battery>-</span><br>
+ x: <span class=val id=px4tel_x>-</span>
+ y: <span class=val id=px4tel_y>-</span>
+ z: <span class=val id=px4tel_z>-</span>
+</div>
+
+<h2>PX4 Arm, Takeoff, and Land <small>(disabled - AVR_ALL=1)</small></h2>
+<div class=group>
+ Altitude: <span class=val id=atl_altitude>-</span>
+ Latitude: <span class=val id=atl_latitude>-</span>
+ Longitude: <span class=val id=atl_longitude>-</span><br>
+ <button onclick="act('atl_arm')">Arm</button>
+ <button onclick="act('atl_takeoff')">Takeoff</button>
+ <button onclick="act('atl_land')">Land</button>
+ <button class=off onclick="act('atl_disarm')">Disarm</button>
+</div>
+
+<h2>PX4 Raw Offboard Demo <small>(disabled - AVR_ALL=1)</small></h2>
+<div class=group>
+ Current Flight Mode: <span class=val id=ro_mode>-</span><br>
+ X <span class=val id=ro_x>-</span> / SP <span class=val id=ro_spx>-</span> &nbsp;
+ Y <span class=val id=ro_y>-</span> / SP <span class=val id=ro_spy>-</span> &nbsp;
+ Z <span class=val id=ro_z>-</span> / SP <span class=val id=ro_spz>-</span> &nbsp;
+ Heading <span class=val id=ro_heading>-</span><br>
+ <button onclick="act('ro_hb')">Start offboard heartbeat</button>
+ <button onclick="act('ro_loop')">Start offboard control loop</button>
+ <button onclick="act('ro_arm')">Arm drone</button>
+ <button onclick="act('ro_offboard')">Offboard flight mode</button>
+ <button onclick="act('ro_takeoff')">Takeoff</button>
+ <button class=off onclick="act('ro_land')">Land</button><br>
+ <button onclick="act('ro_move','forward')">Forward</button>
+ <button onclick="act('ro_move','backward')">Back</button>
+ <button onclick="act('ro_move','left')">Left</button>
+ <button onclick="act('ro_move','right')">Right</button>
+ <button onclick="act('ro_move','up')">Up</button>
+ <button onclick="act('ro_move','down')">Down</button>
+</div>
+
+<h2>AVR 2024 Mission 1 <small>(disabled - AVR_ALL=1)</small></h2>
+<div class=group>
+ Beam <span class=led id=avr_beam></span> &nbsp;
+ April Tag ID: <span class=val id=avr_tag_id>None</span>
+</div>
+
+<h2>Telemetry UI</h2>
 <div class=group>
  <span id=battery hidden>Voltage (V): <span class=val id=battery_voltage>-</span> &nbsp;
    Flight Time Remaining: <span class=val id=battery_flight_time>-</span><br></span>
+ <button onclick="act('tui_capture')">Capture photo</button>
+ <img id=cam alt="camera feed">
+ <img id=freeze alt="freeze frame" hidden>
  <h3 style="text-align:center">MAP</h3>
  <p style="text-align:center">Enter r, g, or b</p>
  <table class=map><tbody></tbody></table>
@@ -58,14 +165,18 @@ function act(a,v){fetch('/action',{method:'POST',headers:{'Content-Type':'applic
 const es=new EventSource('/events');
 es.onmessage=e=>{const m=JSON.parse(e.data);
  if(m.topic==='camera_frame'){document.getElementById('cam').src=m.value;return;}
+ if(m.topic==='camera_freeze'){const f=document.getElementById('freeze');f.hidden=false;f.src=m.value;return;}
  if(m.topic==='servo_extended'){document.getElementById('servo_extended').style.background=m.value?'#008000':'#ff0000';return;}
- if(m.topic==='flash_period'){document.getElementById('p').textContent=m.value;return;}
+ if(m.topic==='ck_laser_pulsing'){document.getElementById('ck_laser_pulsing').style.background=m.value?'#008000':'#888';return;}
+ if(m.topic==='avr_beam'){document.getElementById('avr_beam').style.background=
+   (m.value&&m.value!=='-')?m.value:'#888';return;}
  if(m.topic==='battery_voltage'||m.topic==='battery_flight_time'){document.getElementById('battery').hidden=false;}
  const el=document.getElementById(m.topic); if(el) el.textContent=m.value;};
-// build the 6x7 map grid from RUDIMENTARY MAP
+// build the 6x7 map grid (RUDIMENTARY MAP ui_template)
 const tb=document.querySelector('table.map tbody');
 for(let r=0;r<6;r++){const tr=document.createElement('tr');
  for(let c=0;c<7;c++){const td=document.createElement('td');const i=document.createElement('input');
+  i.maxLength=1;
   i.oninput=()=>{const v=i.value.toLowerCase();i.style.background={r:'red',g:'green',b:'blue'}[v]||'';};
   td.appendChild(i);tr.appendChild(td);}tb.appendChild(tr);}
 function clearMap(){document.querySelectorAll('table.map input').forEach(i=>{i.value='';i.style.background='';});}
