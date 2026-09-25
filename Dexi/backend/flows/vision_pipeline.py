@@ -1,37 +1,30 @@
 """Turns camera frames into the detections the scanner tabs already consume.
 
-The backup assumed the Pi published /apriltag_detections, /yolo_detections and
-(for 2026) /mission_image_detections. Nothing on the DEXI image publishes the
-last one, and the first two need nodes that may not be running. This closes the
-gap on the laptop: the camera frames already arrive over rosbridge, so decode
-them here, detect, and hand the results to the same scanner entry points the
-ROS subscriptions would have called. If the Pi ever does publish those topics,
-both paths feed the same scanners and the "avoid repeat messages" dedupe in
-each scanner absorbs the overlap.
+The camera frames already arrive over rosbridge, so decode them here and hand
+the 2026 AprilTag and printed-image results to the scanner entry points.
+
+Only the selected scan mode's detector runs; "off" skips decoding entirely and
+the camera feed passes straight through.
 
 Detection runs on a worker thread against the newest frame only - a slow frame
 never queues up behind the camera, it just gets skipped.
 
-    DEXI_VISION=0        turn the whole pipeline off
-    DEXI_VISION_FPS=4    detection rate (default 4; the camera can run faster)
-    DEXI_YOLO=1          also run YOLO (needs `pip install ultralytics`)
-    DEXI_FAKE_CAM=1      generate synthetic frames instead of waiting for the
-                         drone - see vision/fakecam.py
+Settings live in config.py.
 """
 import base64
-import os
 import threading
 import time
 
+from config import ENABLE_VISION, USE_FAKE_CAMERA, VISION_FPS, VISION_WIDTH
 from flows.game_config import BRIDGE_IMAGE_COLOR, MISSION_IMAGE_COLOR, ROUTE_COLOR_BY_ID
 from logsetup import get_logger
 
 log = get_logger("vision")
 
-YOLO_COLOR = {"truck": "blue", "car": "red", "motorcycle": "green",
-              "cat": "blue", "bird": "green", "dog": "red"}
 MISSION_COLOR = dict(MISSION_IMAGE_COLOR)
 MISSION_COLOR.update({f"bridge_{n}": c for n, c in BRIDGE_IMAGE_COLOR.items()})
+SCAN_MODES = {"off", "apriltag", "mission"}
+TARGET_RADIUS = 0.25          # fraction of the shorter frame edge around the reticle
 
 
 class VisionPipeline:
@@ -42,8 +35,10 @@ class VisionPipeline:
         self.ctx = ctx
         self.scanner = scanner
         self.mission_scanner = mission_scanner
-        self.fps = float(os.environ.get("DEXI_VISION_FPS", "4"))
-        self.want_yolo = os.environ.get("DEXI_YOLO") == "1"
+        self.fps = VISION_FPS
+        self.width = VISION_WIDTH
+        self.image_threshold = 0.55
+        self.scan_mode = "apriltag"
         self._frame = None                  # newest frame only
         self._lock = threading.Lock()
         self._wake = threading.Event()
@@ -51,22 +46,38 @@ class VisionPipeline:
         self._thread = None
         self._det = None
         self._fake = None
+        self._latencies = []
+        self._metric_started = time.monotonic()
+        self.ready = False              # -> the dashboard's 'vision' chip
 
     # -- called by TelemetryUI for every camera frame --------------------
     def submit(self, b64_jpeg):
-        """Returns True if this pipeline will publish the frame to the dashboard
-        itself. Detection lags the camera by a frame or two, so if the <img>
-        kept updating at camera rate the boxes would be drawn against a frame
-        they were not computed from - they visibly trail whatever is moving.
-        While vision is up, the analysed frame and its boxes ship together."""
+        """Queue the newest frame for laptop-side detection. False = not taken,
+        so the caller shows the frame itself."""
+        if not self.ready or self.scan_mode == "off":
+            return False
         with self._lock:
             self._frame = b64_jpeg
         self._wake.set()
-        return self._det is not None
+        return True
+
+    def set_threshold(self, percent):
+        self.image_threshold = max(0.25, min(0.95, int(percent) / 100.0))
+        self.ctx.bus.emit("image_threshold", round(self.image_threshold * 100))
+
+    def set_scan_mode(self, mode):
+        mode = str(mode).lower()
+        if mode not in SCAN_MODES:
+            return
+        self.scan_mode = mode
+        self.scanner.set_apriltag_enabled(mode == "apriltag")
+        self.mission_scanner.set_enabled(mode == "mission")
+        self.ctx.bus.emit("scan_mode", mode)
+        self.ctx.bus.emit("vision_overlay", {"w": 1, "h": 1, "dets": []})  # drop stale boxes
 
     def start(self):
-        if os.environ.get("DEXI_VISION") == "0":
-            log.info("DEXI_VISION=0 - detection off, camera feed still shows")
+        if not ENABLE_VISION:
+            log.info("vision disabled in config.py; camera feed still shows")
             return
         try:
             from vision.detector import Detector
@@ -74,14 +85,21 @@ class VisionPipeline:
         except Exception as exc:
             log.warning(f"vision disabled - {type(exc).__name__}: {exc} "
                         "(pip install -r backend/requirements.txt)")
+            # log.txt alone hid this for ages - put it on the camera header too
+            self.ctx.bus.emit("vision_metrics", f"vision off: {exc} - run Dexi/install.sh on this laptop")
             return
-        log.info(f"vision on: {self.fps} fps, yolo={'on' if self.want_yolo else 'off'}")
+        self.ready = True
+        self._latencies = []
+        self._metric_started = time.monotonic()
+        self.set_scan_mode(self.scan_mode)
+        self.set_threshold(round(self.image_threshold * 100))
+        log.info(f"vision on: {self.fps} fps, {self.width}px analysis")
         self._thread = threading.Thread(target=self._worker, daemon=True)
         self._thread.start()
-        if os.environ.get("DEXI_FAKE_CAM") == "1":
+        if USE_FAKE_CAMERA:
             from vision.fakecam import FakeCamera
             self._fake = FakeCamera()
-            log.info("DEXI_FAKE_CAM=1 - generating synthetic frames (no drone needed)")
+            log.info("fake camera on - generating synthetic frames (no drone needed)")
             threading.Thread(target=self._fake_loop, daemon=True).start()
 
     def _fake_loop(self):
@@ -90,11 +108,13 @@ class VisionPipeline:
         while not self._stop.is_set():
             jpeg = self._fake.frame()
             if jpeg:
-                self.submit(base64.b64encode(jpeg).decode())
+                b64 = base64.b64encode(jpeg).decode()
+                if not self.submit(b64):
+                    self.ctx.bus.emit("camera_frame", f"data:image/jpeg;base64,{b64}")
             self._stop.wait(1.0 / max(0.5, self.fps))
 
     def _worker(self):
-        from vision.detector import decode_jpeg
+        from vision.detector import cv2, decode_jpeg
         period = 1.0 / max(0.5, self.fps)
         while not self._stop.is_set():
             self._wake.wait(1.0)
@@ -105,51 +125,82 @@ class VisionPipeline:
                 continue
             t0 = time.time()
             try:
-                bgr = decode_jpeg(base64.b64decode(b64))
-                if bgr is None:
+                gray = decode_jpeg(base64.b64decode(b64))
+                if gray is None:
                     continue
-                self._dispatch(bgr, b64)
+                self._dispatch(gray, cv2, b64)
             except Exception as exc:        # one bad frame must not kill the loop
                 log.warning(f"frame dropped: {type(exc).__name__}: {exc}")
+            self._record_timing(time.time() - t0)
             # hold the configured rate; the newest frame wins when we come back
             slack = period - (time.time() - t0)
             if slack > 0:
                 self._stop.wait(slack)
 
-    def _dispatch(self, bgr, b64):
-        h, w = bgr.shape[:2]
+    def _dispatch(self, gray, cv2, b64):
+        h, w = gray.shape[:2]
         overlay = []
+        scale = min(1.0, self.width / w)
+        view = gray if scale == 1.0 else cv2.resize(gray, None, fx=scale, fy=scale)
 
-        tags = self._det.april_tags(bgr)
+        # only the selected mode pays for detection
+        mode = self.scan_mode
+        tags = self._det.april_tags(view) if mode == "apriltag" else []
+        images = (self._det.mission_images(view, min_score=self.image_threshold)
+                  if mode == "mission" else [])
+        if scale != 1.0:
+            for detection in tags + images:
+                detection["bbox"] = [round(v / scale) for v in detection["bbox"]]
+
         self.scanner.on_apriltag({"detections": tags})
         for d in tags:
             overlay.append(self._box(d["bbox"], f"tag {d['id']}", 1.0,
                                      ROUTE_COLOR_BY_ID.get(d["id"], "")))
 
-        images = self._det.mission_images(bgr, exclude=[d["bbox"] for d in tags])
-        self.mission_scanner.on_detections({"detections": images})
+        target = self._target_detection(images, w, h)
+        self.mission_scanner.on_detections({"detections": [target] if target else []})
         for d in images:
             overlay.append(self._box(d["bbox"], d["label"], d["confidence"],
-                                     MISSION_COLOR.get(d["label"], "")))
+                                     MISSION_COLOR.get(d["label"], ""), d is target))
 
-        if self.want_yolo:
-            found = self._det.yolo(bgr)
-            self.scanner.on_yolo({"detections": found})
-            for d in found:
-                overlay.append(self._box(d["bbox"], d["class_name"], d["confidence"],
-                                         YOLO_COLOR.get(d["class_name"], "")))
-
-        # overlay first, then the frame it belongs to: the <img> load event
-        # redraws, so by then the matching boxes are already in hand.
+        if self.scan_mode != mode:          # switched mid-frame: these boxes are stale
+            return
         self.ctx.bus.emit("vision_overlay", {"w": w, "h": h, "dets": overlay})
         self.ctx.bus.emit("camera_frame", f"data:image/jpeg;base64,{b64}")
 
     @staticmethod
-    def _box(bbox, label, conf, color):
+    def _target_detection(detections, width, height):
+        cx, cy = width / 2.0, height / 2.0
+        radius = min(width, height) * TARGET_RADIUS
+        candidates = []
+        for detection in detections:
+            x, y, w, h = detection["bbox"]
+            distance = ((x + w / 2.0 - cx) ** 2 + (y + h / 2.0 - cy) ** 2) ** 0.5
+            if distance <= radius:
+                candidates.append((distance, -detection.get("confidence", 0.0), detection))
+        return min(candidates, key=lambda item: item[:2])[2] if candidates else None
+
+    def _record_timing(self, elapsed):
+        self._latencies.append(elapsed * 1000)
+        window = time.monotonic() - self._metric_started
+        if window < 2.0:
+            return
+        ordered = sorted(self._latencies)
+        p95 = ordered[min(len(ordered) - 1, round(len(ordered) * 0.95))]
+        measured_fps = len(ordered) / window
+        log.info(f"vision performance: {measured_fps:.1f} fps, {p95:.0f} ms p95")
+        self.ctx.bus.emit("vision_metrics", f"{measured_fps:.1f} fps / {p95:.0f} ms")
+        self._latencies = []
+        self._metric_started = time.monotonic()
+
+    @staticmethod
+    def _box(bbox, label, conf, color, selected=False):
         x, y, bw, bh = bbox
         return {"x": int(x), "y": int(y), "w": int(bw), "h": int(bh),
-                "label": str(label), "conf": float(conf), "color": color}
+                "label": str(label), "conf": float(conf), "color": color,
+                "selected": bool(selected)}
 
     def stop(self):
+        self.ready = False
         self._stop.set()
         self._wake.set()

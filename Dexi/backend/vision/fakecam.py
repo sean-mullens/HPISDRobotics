@@ -5,8 +5,6 @@ detector matches against) drifting across a frame, so the whole chain - frame ->
 detector -> scanner -> LED signal -> dashboard overlay - can be exercised with
 no rosbridge, no Pi and no drone.
 
-    DEXI_FAKE_CAM=1 python3 backend/main.py
-
 It is a test fixture, not a simulator: the targets are pasted flat, so a clean
 run here proves the plumbing, NOT that detection survives real lighting, motion
 blur or off-axis viewing angles. Only the field tells you that.
@@ -22,7 +20,7 @@ W, H = 640, 480
 # (template, base position, scale) - one of each kind so every detector runs
 PROPS = [("toxic_fluid.png", (120, 90), 0.75),
          ("water.png", (400, 80), 0.7),
-         ("bridge_2.png", (360, 280), 0.6)]
+         ("bridge_2.png", (265, 200), 0.6)]  # centred so mission mode can lock it
 TAG_ID = 2
 TAG_PX = 96
 
