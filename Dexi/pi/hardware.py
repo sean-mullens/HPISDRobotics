@@ -68,9 +68,6 @@ class LocalHardware:
                  + traceback.format_exc())
 
     def _make_ring(self):
-        if os.environ.get("DEXI_NO_LED"):
-            log.debug("DEXI_NO_LED set -> LED ring disabled")
-            return None
         try:                                      # Adafruit Blinka stack
             import board  # noqa
             import neopixel

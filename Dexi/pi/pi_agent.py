@@ -1,21 +1,21 @@
 """Runs on the DEXI Raspberry Pi. Receives hardware commands from the laptop's
 main.py over HTTP and drives GPIO + the LED ring via hardware.py.
 
-    (dexi-agent.service runs this on every boot; port from DEXI_AGENT_PORT)
-    python3 pi_agent.py           # bare: listen on 0.0.0.0:8088
-    DEXI_AGENT_PORT=9000 python3 pi_agent.py
-
-On the laptop, point main.py at this:  DEXI_PI_URL=http://<pi-ip>:8088 python main.py
+    dexi-agent.service runs this on every boot using the port in config.py.
 
 Requests (POST /hw, JSON):
     {"cmd": "led",  "color": "red"}
     {"cmd": "gpio", "pin": 21, "state": true}
 """
 import json
-import os
+import sys
 import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from config import DEBUG_LOGGING, PI_AGENT_PORT
 from hardware import LocalHardware
 from logsetup import LOG_PATH, get_logger
 
@@ -65,6 +65,5 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    port = int(os.environ.get("DEXI_AGENT_PORT", "8088"))  # 8080 is code-server on the DEXI image
-    log.info(f"listening on 0.0.0.0:{port}  (DEXI_DEBUG={os.environ.get('DEXI_DEBUG', '1')})  log file: {LOG_PATH}")
-    ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()
+    log.info(f"listening on 0.0.0.0:{PI_AGENT_PORT}  debug={DEBUG_LOGGING}  log file: {LOG_PATH}")
+    ThreadingHTTPServer(("0.0.0.0", PI_AGENT_PORT), Handler).serve_forever()

@@ -1,5 +1,4 @@
 flask>=3.0
 roslibpy>=1.7
-opencv-python>=4.8
+opencv-contrib-python>=4.8  # cv2.aruco is required for AprilTag scanning
 numpy>=1.24
-# optional, only for DEXI_YOLO=1:  ultralytics

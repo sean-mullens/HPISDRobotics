@@ -28,9 +28,11 @@ bash ~/AVR/pi/probe.sh                              # on the Pi: what this drone
 ## DEXI drone (`Dexi/`)
 
 ```sh
-bash Dexi/pi/install.sh                             # once per machine
-DEXI_PI_URL=http://192.168.4.1:8088 python3 Dexi/backend/main.py  # dashboard :1881
-python3 Dexi/backend/test_dexi.py
+cd Dexi
+./install.sh                                        # once on the laptop
+./setup.sh                                          # once for a new/reimaged Pi
+python3 main.py                                     # dashboard :1881
+./update.sh                                         # after Pi-side changes
 ```
 
 Different ports (1880 / 1881), so both dashboards can run side by side — though
