@@ -5,23 +5,23 @@ roslib; every `ros2-websocket-server` in the backup is `ws://192.168.4.1:9090`).
 This wraps `roslibpy`, the direct Python equivalent, and degrades to a logging
 no-op when the bridge is unreachable so the dashboard still runs.
 
-URL comes from ROS2_WEBSOCKET_URL (default ws://192.168.4.1:9090), same as the backup.
+The URL comes from config.py.
 """
-import os
 import threading
 from urllib.parse import urlparse
 
 import roslibpy
 
+from config import ROSBRIDGE_URL
 from logsetup import get_logger
 
-DEFAULT_URL = "ws://192.168.4.1:9090"
+DEFAULT_URL = ROSBRIDGE_URL
 log = get_logger("ros")
 
 
 class RosBridge:
     def __init__(self, url=None):
-        url = url or os.environ.get("ROS2_WEBSOCKET_URL", DEFAULT_URL)
+        url = url or DEFAULT_URL
         parsed = urlparse(url)
         self.host = parsed.hostname or "192.168.4.1"
         self.port = parsed.port or 9090
@@ -118,23 +118,3 @@ class RosBridge:
             self._log_offline(name, f"publish {name} <- {message}")
             return
         pub.publish(roslibpy.Message(message))
-
-    def call_service(self, service_name, service_type, request, callback=None):
-        """Fire a rosbridge service call. No-op + log when disconnected."""
-        if not self.connected:
-            self._log_offline(service_name, f"{service_name} <- {request}")
-            return
-        svc = roslibpy.Service(self._client, service_name, service_type)
-        svc.call(
-            roslibpy.ServiceRequest(request or {}),
-            callback or (lambda r: None),
-            lambda e: log.warning(f"service {service_name} error: {e}"),
-        )
-
-    def call_dexi(self, payload, callback=None):
-        """Accept the {serviceName, serviceType, serviceRequest} dict the DEXI
-        `led` / `write-gpio` nodes produced."""
-        log.debug(f"call_dexi {payload['serviceName']} <- {payload.get('serviceRequest', {})}  "
-             f"(bridge connected: {self.connected})")
-        self.call_service(payload["serviceName"], payload["serviceType"],
-                          payload.get("serviceRequest", {}), callback)

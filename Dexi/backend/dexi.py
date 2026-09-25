@@ -1,20 +1,17 @@
 """DEXI actuator + PX4 command layer.
 
-Left column: the exact request / message dicts the DEXI `led` / `write-gpio` /
-`arm` / `disarm` / `land` Node-RED nodes built.
-
-Right column: a `Dexi` facade the flows call. By default it forwards those to
-rosbridge (faithful to the backup). Set DEXI_PI_URL=http://<pi-ip>:8088 to send
-LED/GPIO straight to pi_agent.py on the Pi instead (no ROS needed).
+LED/GPIO go to the Pi agent (pi/pi_agent.py) at the address in config.py; PX4
+commands go out over rosbridge.
 """
 import json
-import os
 import time
 import urllib.request
 
+from config import PI_URL
 from logsetup import get_logger
 
 log = get_logger("dexi")
+DEFAULT_PI_URL = PI_URL
 
 VEHICLE_COMMAND_TOPIC = "/fmu/in/vehicle_command"
 VEHICLE_COMMAND_TYPE = "px4_msgs/msg/VehicleCommand"
@@ -28,25 +25,6 @@ CMD_DO_SET_MODE = 176
 
 
 # -- request builders (1:1 with the DEXI node behaviour) ------------------
-def led_ring_color(color):
-    return {
-        "serviceName": "/dexi/led_service/set_led_ring_color",
-        "serviceType": "dexi_interfaces/srv/LEDRingColor",
-        "serviceRequest": {"color": color},
-    }
-
-
-def write_gpio(pin, state, board="dexi5"):
-    # ponytail: the backup's write-gpio node carried boardtype + pin + state; the
-    # gpio service name/type were not in the backup. These match the DEXI image's
-    # gpio_writer_service - adjust here if yours differs.
-    return {
-        "serviceName": "/dexi/gpio_writer_service/write_gpio",
-        "serviceType": "dexi_interfaces/srv/GPIOSend",
-        "serviceRequest": {"pin": int(pin), "state": bool(state), "board": board},
-    }
-
-
 def vehicle_command(command, **params):
     """Port of the `ros2-publish` -> /fmu/in/vehicle_command path and the
     `arm` / `disarm` / `land` nodes."""
@@ -61,29 +39,18 @@ def vehicle_command(command, **params):
 class Dexi:
     def __init__(self, ros):
         self.ros = ros
-        # DEXI_PI_URL=http://<pi-ip>:8088 -> send LED/GPIO to pi_agent.py on the Pi.
-        self.pi_url = os.environ.get("DEXI_PI_URL", "").rstrip("/") or None
-        if self.pi_url:
-            log.debug(f"routing LED/GPIO -> Pi agent at {self.pi_url}/hw")
-        else:
-            log.debug("routing LED/GPIO -> rosbridge (DEXI_PI_URL not set); "
-                 "if the bridge is down these are silent no-ops")
+        self.pi_url = DEFAULT_PI_URL.rstrip("/")
+        log.debug(f"routing LED/GPIO -> Pi agent at {self.pi_url}/hw")
 
     # -- LED ring (`led` node) --------------------------------------------
     def led_color(self, color):
-        log.debug(f"led_color({color!r})  route={'pi' if self.pi_url else 'ros'}")
-        if self.pi_url:
-            _post(self.pi_url, {"cmd": "led", "color": color})
-        else:
-            self.ros.call_dexi(led_ring_color(color))
+        log.debug(f"led_color({color!r})")
+        _post(self.pi_url, {"cmd": "led", "color": color})
 
     # -- GPIO (`write-gpio` node) --------------------------------------
-    def gpio(self, pin, state, board="dexi5"):
-        log.debug(f"gpio(pin={pin}, state={state})  route={'pi' if self.pi_url else 'ros'}")
-        if self.pi_url:
-            _post(self.pi_url, {"cmd": "gpio", "pin": int(pin), "state": bool(state)})
-        else:
-            self.ros.call_dexi(write_gpio(pin, state, board))
+    def gpio(self, pin, state):
+        log.debug(f"gpio(pin={pin}, state={state})")
+        _post(self.pi_url, {"cmd": "gpio", "pin": int(pin), "state": bool(state)})
 
     # -- PX4 (`arm` / `disarm` / `land` nodes, `ros2-publish`) -----------
     def vehicle_command(self, command, **params):

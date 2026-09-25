@@ -1,8 +1,7 @@
 """Tab: "Flash LED Controller" (backup id 4b287ca4272a90f1, enabled).
 
-Arbitrates the LED ring between six "callers" - the manual red/green/blue/aura
-dashboard switches plus the AprilTag and YOLO scanners (Node-RED `link in`
-nodes, here `set_external`). The backup builds a flashing loop out of
+Arbitrates the LED ring between the manual dashboard switches plus the AprilTag
+and mission-image scanners. The backup builds a flashing loop out of
 switch + delayv + service-call nodes; that is a plain background loop,
 reproduced here as _FlashLoop.
 
@@ -13,8 +12,7 @@ import threading
 
 MANUAL_PRIORITY = ["manual_red_state", "manual_green_state", "manual_blue_state",
                    "manual_yellow_state", "manual_orange_state", "manual_purple_state"]
-SOURCES = MANUAL_PRIORITY + ["manual_aura_state", "aprilTagState", "yoloState",
-                             "missionImageState"]
+SOURCES = MANUAL_PRIORITY + ["manual_aura_state", "aprilTagState", "missionImageState"]
 DEFAULT_PERIOD_MS = 200
 
 
@@ -102,7 +100,7 @@ class FlashLedController:
         self._loop.kick()
 
     def set_external(self, source, color):
-        """AprilTag / YOLO scanner link-ins."""
+        """AprilTag / mission-image scanner link-ins."""
         self.update(source, color)
 
     # -- colour choice ("loop controller" function node) -------------
