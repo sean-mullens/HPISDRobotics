@@ -3,8 +3,8 @@
 Flask + server-sent events. Buttons/switches POST to /action; text, gauge, LED
 and camera widgets update live from the Bus over /events.
 
-Sections marked (disabled) port tabs that were disabled in the backup - their
-flows only `.start()` when DEXI_ALL=1.
+Sections marked disabled port tabs that were disabled in the backup. Enable
+their flows with ENABLE_PX4 in config.py.
 """
 import json
 import queue
@@ -17,14 +17,14 @@ from logsetup import get_logger
 
 log = get_logger("dash")
 
-PAGE_PATH = Path(__file__).resolve().parent.parent / "frontend" / "dashboard.html"
+FRONTEND = Path(__file__).resolve().parent.parent / "frontend"
 
 
-def _page():
-    """Re-read per request. Caching it at import means every dashboard.html
+def _page(name):
+    """Re-read per request. Caching it at import means every frontend edit
     edit needs a backend restart to show up - a whole afternoon of "why isn't
     my change appearing". One small disk read per page load is cheaper."""
-    return PAGE_PATH.read_text()
+    return (FRONTEND / name).read_text()
 
 
 
@@ -36,7 +36,8 @@ class Dashboard:
         self.port = port
         self._clients = []
         self.app = Flask(__name__)
-        self.app.add_url_rule("/", "index", _page)
+        self.app.add_url_rule("/", "index", lambda: _page("dashboard.html"))
+        self.app.add_url_rule("/debug", "debug", lambda: _page("debug.html"))
         self.app.add_url_rule("/action", "action", self._action, methods=["POST"])
         self.app.add_url_rule("/events", "events", self._events)
         bus.on("*", self._fanout)

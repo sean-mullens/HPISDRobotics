@@ -1,0 +1,145 @@
+<!doctype html>
+<meta charset=utf-8>
+<meta name=viewport content="width=device-width,initial-scale=1">
+<title>DEXI Debug</title>
+<style>
+ :root{color-scheme:dark;--bg:#0b0c0e;--surface:#141619;--raised:#1b1e22;
+       --ink:#eceef1;--muted:#89909a;--rule:#2b3037;--accent:#31bfa6;--bad:#e0554c;
+       --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+ *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--ink);
+   font:13px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}
+ header{height:46px;display:flex;align-items:center;gap:10px;padding:0 14px;
+   border-bottom:1px solid var(--rule);background:var(--surface)}
+ header b{font-size:12px;letter-spacing:.12em}.sp{flex:1}.state{font:11px var(--mono);color:var(--muted)}
+ button,input{font:inherit;border:1px solid var(--rule);border-radius:6px;height:29px}
+ button{padding:0 10px;background:var(--raised);color:var(--ink);cursor:pointer}
+ button:hover{border-color:var(--accent)} button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+ main{height:calc(100vh - 46px);display:grid;grid-template-columns:260px minmax(360px,1fr) minmax(260px,.7fr);
+   grid-template-rows:auto minmax(0,1fr);gap:10px;padding:10px}
+ section{min-height:0;border:1px solid var(--rule);border-radius:8px;background:var(--surface);overflow:auto}
+ form{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:10px;border-bottom:1px solid var(--rule)}
+ input{width:100%;min-width:0;padding:0 8px;background:var(--bg);color:var(--ink);font-family:var(--mono)}
+ form button{grid-column:1/-1;background:var(--accent);color:#04120f;border-color:var(--accent)}
+ #result{min-height:18px;padding:8px 10px;color:var(--muted);font:11px var(--mono)}
+ #vision{display:flex;overflow:hidden}.feed{position:relative;display:flex;align-items:center;justify-content:center;
+   flex:1;min-height:220px;background:#08090b}.feed img{display:block;max-width:100%;max-height:100%;object-fit:contain}
+ .feed canvas{position:absolute;pointer-events:none}.feed span{color:var(--muted);font:11px var(--mono)}
+ #watch{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:1px;background:var(--rule)}
+ .item{min-width:0;padding:8px 10px;background:var(--surface)}
+ .item s{display:block;text-decoration:none;color:var(--muted);font:10px var(--mono);overflow:hidden;text-overflow:ellipsis}
+ .item b{display:block;font:11px/1.45 var(--mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ #events{grid-column:1/-1;font-family:var(--mono);font-size:11px}.event{display:grid;grid-template-columns:70px 190px minmax(0,1fr);gap:10px;padding:5px 10px;border-bottom:1px solid var(--rule)}
+ .event time{color:var(--muted)}.event span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ @media(max-width:1000px){main{height:auto;min-height:calc(100vh - 46px);grid-template-columns:260px minmax(0,1fr)}#watch{grid-column:1/-1}}
+ @media(max-width:760px){main{grid-template-columns:1fr}.event{grid-template-columns:64px 120px minmax(0,1fr)}section{min-height:260px}#vision{min-height:300px}}
+</style>
+
+<header>
+ <b>DEXI DEBUG</b><span class=state id=state>connecting</span><div class=sp></div>
+ <button id=clear type=button>Clear</button>
+</header>
+<main>
+ <section>
+  <form id=action>
+   <input id=name list=actions placeholder=action aria-label=Action autocomplete=off>
+   <input id=value placeholder=value aria-label=Value autocomplete=off>
+   <button>Send</button>
+  </form>
+  <datalist id=actions>
+   <option>scan_mode</option><option>scan_threshold</option><option>route_reset</option><option>flash_master_off</option>
+   <option>flash_restart</option><option>flash_period</option>
+   <option>atl_arm</option><option>atl_takeoff</option><option>atl_land</option><option>atl_disarm</option>
+   <option>ro_hb</option><option>ro_loop</option><option>ro_arm</option><option>ro_offboard</option>
+   <option>ro_takeoff</option><option>ro_land</option><option>ro_run_route</option><option>ro_stop_route</option>
+   <option>ro_move</option>
+  </datalist>
+  <div id=result>—</div>
+ </section>
+ <section id=vision aria-label="Camera feed">
+  <div class=feed id=feed><span id=empty>no feed</span><img id=cam alt="Live camera feed" hidden><canvas id=overlay></canvas></div>
+ </section>
+ <section id=watch aria-label="Live events"></section>
+ <section id=events aria-label="Event history"></section>
+</main>
+
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const last=new Map();
+let detections=null;
+
+function display(value){
+  if(typeof value==='string'&&value.startsWith('data:image/')) return `image · ${value.length}b`;
+  const text=typeof value==='string'?value:JSON.stringify(value);
+  return text.length>180?text.slice(0,177)+'…':text;
+}
+
+function renderWatch(){
+  $('watch').replaceChildren(...[...last].sort(([a],[b])=>a.localeCompare(b)).map(([topic,value])=>{
+    const item=document.createElement('div'); item.className='item';
+    const name=document.createElement('s'); name.textContent=topic;
+    const text=document.createElement('b'); text.textContent=display(value);
+    item.append(name,text); return item;
+  }));
+}
+
+function event(topic,value){
+  last.set(topic,value); renderWatch();
+  if(topic==='camera_frame'){
+    $('cam').src=value; $('cam').hidden=false; $('empty').hidden=true; return;
+  }
+  if(topic==='vision_overlay'){ detections=value; drawDetections(); return; }
+  const row=document.createElement('div'); row.className='event';
+  const time=document.createElement('time'); time.textContent=new Date().toLocaleTimeString();
+  const name=document.createElement('span'); name.textContent=topic;
+  const text=document.createElement('span'); text.textContent=display(value);
+  row.append(time,name,text); $('events').prepend(row);
+  while($('events').childElementCount>200) $('events').lastElementChild.remove();
+}
+
+function drawDetections(){
+  const img=$('cam'), canvas=$('overlay'), feed=$('feed'), ctx=canvas.getContext('2d');
+  const rect=img.getBoundingClientRect(), parent=feed.getBoundingClientRect(), dpr=devicePixelRatio||1;
+  canvas.width=rect.width*dpr; canvas.height=rect.height*dpr;
+  canvas.style.width=rect.width+'px'; canvas.style.height=rect.height+'px';
+  canvas.style.left=(rect.left-parent.left)+'px'; canvas.style.top=(rect.top-parent.top)+'px';
+  ctx.setTransform(dpr,0,0,dpr,0,0); ctx.clearRect(0,0,rect.width,rect.height);
+  if(img.hidden||!detections||!detections.dets?.length||!img.naturalWidth) return;
+  const scale=Math.min(rect.width/img.naturalWidth,rect.height/img.naturalHeight);
+  const ox=(rect.width-img.naturalWidth*scale)/2, oy=(rect.height-img.naturalHeight*scale)/2;
+  ctx.font='600 11px system-ui,sans-serif'; ctx.textBaseline='top';
+  for(const det of detections.dets){
+    const x=ox+det.x*scale,y=oy+det.y*scale,w=det.w*scale,h=det.h*scale;
+    ctx.strokeStyle=det.color||'#31bfa6'; ctx.lineWidth=2; ctx.strokeRect(x,y,w,h);
+    const label=`${det.label} ${Math.round(det.conf*100)}%`, width=ctx.measureText(label).width+8;
+    const top=y-15>oy?y-15:y+2;
+    ctx.fillStyle='rgba(8,9,11,.82)'; ctx.fillRect(x,top,width,14);
+    ctx.fillStyle='#fff'; ctx.fillText(label,x+4,top+2);
+  }
+}
+
+function valueOf(text){
+  if(!text) return null;
+  try{return JSON.parse(text)}catch{return text}
+}
+
+$('action').onsubmit=async e=>{
+  e.preventDefault();
+  const action=$('name').value.trim();
+  if(!action) return;
+  try{
+    const res=await fetch('/action',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({action,value:valueOf($('value').value.trim())})});
+    $('result').textContent=`${res.status} ${await res.text()}`;
+    $('result').style.color=res.ok?'var(--accent)':'var(--bad)';
+  }catch{ $('result').textContent='offline'; $('result').style.color='var(--bad)'; }
+};
+$('clear').onclick=()=>{$('events').replaceChildren();last.clear();renderWatch();};
+addEventListener('resize',drawDetections);
+$('cam').addEventListener('load',drawDetections);
+
+const es=new EventSource('/events');
+es.onopen=()=>{$('state').textContent='live';$('state').style.color='var(--accent)'};
+es.onerror=()=>{$('state').textContent='offline';$('state').style.color='var(--bad)'};
+es.onmessage=e=>{const m=JSON.parse(e.data);event(m.topic,m.value)};
+</script>
