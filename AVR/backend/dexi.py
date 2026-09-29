@@ -1,13 +1,13 @@
 """DEXI actuator + PX4 command layer for the AVR drone.
 
-The AVR is a pre-2025 airframe with a DroneBlocks Compute Kit, so it speaks the
+The AVR has a DroneBlocks Compute Kit, so it speaks the
 same `@droneblocks/node-red-dexi` services the DEXI-5 does.
 
 Left column: the exact request / message dicts the `led` / `led-effect` /
 `servo` / `write-gpio` / `arm` / `land` Node-RED nodes built.
 
 Right column: a `Dexi` facade the flows call. By default it forwards those to
-rosbridge (faithful to the backup). Set AVR_PI_URL=http://<pi-ip>:8088 to send
+rosbridge (faithful to the backup). Set AVR_PI_URL=http://<pi-ip>:8090 to send
 LED / GPIO / servo straight to pi_agent.py on the Compute Kit instead (no ROS
 needed - this is the path that works with Node-RED gone).
 """
@@ -83,7 +83,7 @@ def vehicle_command(command, **params):
 class Dexi:
     def __init__(self, ros):
         self.ros = ros
-        # AVR_PI_URL=http://<pi-ip>:8088 -> send LED/GPIO/servo to pi_agent.py.
+        # AVR_PI_URL=http://<pi-ip>:8090 -> send LED/GPIO/servo to pi_agent.py.
         self.pi_url = os.environ.get("AVR_PI_URL", "").rstrip("/") or None
         if self.pi_url:
             log.debug(f"routing LED/GPIO/servo -> Pi agent at {self.pi_url}/hw")

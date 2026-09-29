@@ -96,18 +96,18 @@ assert vehicle_command(400, param1=1, param2=0) == {"command": 400, "param1": 1.
 sent = []
 dexi_mod._post = lambda base, payload: sent.append((base, payload))
 d = Dexi(FakeRos())
-d.pi_url = "http://192.168.4.1:8088"
+d.pi_url = "http://192.168.4.1:8090"
 d.led_color("red")
 d.gpio("15", True)
 d.servo("0", 130)
-assert sent == [("http://192.168.4.1:8088", {"cmd": "led", "color": "red"}),
-                ("http://192.168.4.1:8088", {"cmd": "gpio", "pin": 15, "state": True}),
-                ("http://192.168.4.1:8088", {"cmd": "servo", "pin": 0, "angle": 130})], sent
+assert sent == [("http://192.168.4.1:8090", {"cmd": "led", "color": "red"}),
+                ("http://192.168.4.1:8090", {"cmd": "gpio", "pin": 15, "state": True}),
+                ("http://192.168.4.1:8090", {"cmd": "servo", "pin": 0, "angle": 130})], sent
 
 # led-effect has no Pi-agent path: it must still go to rosbridge even with a Pi URL
 r = FakeRos()
 d = Dexi(r)
-d.pi_url = "http://192.168.4.1:8088"
+d.pi_url = "http://192.168.4.1:8090"
 before = len(sent)
 d.led_effect("galaxy")
 assert len(sent) == before, "led_effect must not be POSTed to the agent"

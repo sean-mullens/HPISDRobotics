@@ -6,7 +6,7 @@
 #
 # It DISABLES, never deletes - re-enable later with the printed command if needed.
 # It does NOT touch :8080 (that's code-server on this image, not Node-RED) - the
-# AVR agent runs on :8088.
+# AVR agent runs on :8090.
 #
 #   bash ~/AVR/pi/nuke-nodered.sh
 set -u

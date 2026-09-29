@@ -23,7 +23,7 @@ if ! grep -qi raspberry /proc/device-tree/model 2>/dev/null; then
     pip_install -r backend/requirements.txt
     echo
     echo "[install] done.  Start it with:"
-    echo "    AVR_PI_URL=http://192.168.4.1:8088 python3 backend/main.py"
+    echo "    AVR_PI_URL=http://192.168.4.1:8090 python3 backend/main.py"
     exit 0
 fi
 
@@ -71,7 +71,7 @@ bash pi/nuke-nodered.sh || echo "[install] nuke-nodered reported a leftover - se
 # 4. install the hardware agent as a boot service (Node-RED's replacement).
 #    The unit is GENERATED, not shipped: hardcoding /home/<user>/<dir> breaks on
 #    any Pi whose login or checkout path differs from whoever wrote the file.
-PORT=${AVR_AGENT_PORT:-8088}
+PORT=${AVR_AGENT_PORT:-8090}
 echo "[install] installing avr-agent.service (runs pi_agent.py from $ROOT/pi on every boot)"
 sudo tee /etc/systemd/system/avr-agent.service >/dev/null <<EOF
 [Unit]
@@ -85,7 +85,7 @@ StartLimitIntervalSec=0
 # NeoPixel needs /dev/mem -> root. Runs the same script pi.sh runs by hand.
 ExecStart=/usr/bin/python3 $ROOT/pi/pi_agent.py
 WorkingDirectory=$ROOT/pi
-# 8080 is taken by code-server on the DroneBlocks image; 8088 is ours
+# 8080 is code-server, 8088 is mavlink2rest (DroneBlocks image); 8090 is ours
 Environment=AVR_AGENT_PORT=$PORT
 # so [hw] output reaches journald live, not stuck in a pipe buffer
 Environment=PYTHONUNBUFFERED=1

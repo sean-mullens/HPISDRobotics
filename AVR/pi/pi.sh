@@ -12,8 +12,8 @@
 # On the laptop:  AVR_PI_URL=http://<this-pi-ip>:$AVR_AGENT_PORT python3 backend/main.py
 cd "$(dirname "$0")"
 
-# 8080 is code-server on the DroneBlocks image - the agent uses 8088 (match the service)
-PORT=${AVR_AGENT_PORT:-8088}
+# 8080 is code-server on the DroneBlocks image - the agent uses 8090 (match the service)
+PORT=${AVR_AGENT_PORT:-8090}
 export AVR_AGENT_PORT=$PORT
 
 # --- don't fight the service --------------------------------------------------

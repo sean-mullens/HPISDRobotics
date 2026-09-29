@@ -54,8 +54,8 @@ systemctl list-unit-files 2>/dev/null | grep -i 'node-\?red' || echo "  no syste
 command -v docker >/dev/null && sudo docker ps -a --format '  {{.Names}} {{.Image}} restart={{.Status}}' 2>/dev/null | grep -i 'node-\?red' || echo "  no docker container"
 pgrep -af 'node-red' | grep -v probe.sh || echo "  no running process"
 
-sec "ports in use (8088 = our agent, 8080 = code-server, 1880 = Node-RED)"
-ss -ltnp 2>/dev/null | grep -E ':(1880|8080|8088|9090)' || echo "  none of those are listening"
+sec "ports in use (8090 = our agent, 8080 = code-server, 8088 = mavlink2rest, 1880 = Node-RED)"
+ss -ltnp 2>/dev/null | grep -E ':(1880|8080|8088|8090|9090)' || echo "  none of those are listening"
 
 sec "avr-agent service"
 systemctl --no-pager --lines=5 status avr-agent 2>&1 | sed 's/^/    /' || true

@@ -1,7 +1,7 @@
 """AVR flow, ported from Node-RED. Entry point.
 
     python3 main.py                 # dashboard on http://127.0.0.1:1880/ (opens a browser)
-    AVR_PI_URL=http://192.168.4.1:8088 python3 main.py   # LED/GPIO/servo via pi_agent.py
+    AVR_PI_URL=http://192.168.4.1:8090 python3 main.py   # LED/GPIO/servo via pi_agent.py
     ROS2_WEBSOCKET_URL=ws://SIM_IP:9090 python3 main.py
     AVR_ALL=1 python3 main.py       # also start the tabs disabled in the backup
 

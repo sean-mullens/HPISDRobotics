@@ -18,13 +18,13 @@ widgets but only `.start()` with `AVR_ALL=1`.
     laptop                                    Pi (192.168.4.1)
     ------                                    ----------------
     bash pi/install.sh                        bash pi/install.sh   } once
-    AVR_PI_URL=http://192.168.4.1:8088 \      (avr-agent.service starts
+    AVR_PI_URL=http://192.168.4.1:8090 \      (avr-agent.service starts
       python3 backend/main.py                  pi_agent.py on every boot)
 ```
 
 On the Pi, `pi/install.sh` also **stops the Node-RED container** and installs
 `avr-agent.service`, so the hardware agent is up after every reboot with nothing
-to launch by hand. The agent listens on **:8088** (`:8080` is code-server on the
+to launch by hand. The agent listens on **:8090** (`:8080` is code-server on the
 DroneBlocks image). Check it with `systemctl status avr-agent` /
 `journalctl -u avr-agent -f`.
 
@@ -104,7 +104,7 @@ AVR/
     ├── probe.sh            read-only survey of what this drone actually exposes
     ├── nuke-nodered.sh     disables every way the image autostarts Node-RED
     ├── pi.sh               manual/foreground run + rosbridge (stop the service first)
-    ├── pi_agent.py         HTTP agent on :8088 — led / gpio / servo from the laptop
+    ├── pi_agent.py         HTTP agent on :8090 — led / gpio / servo from the laptop
     ├── hardware.py         gpiozero + ServoKit + neopixel/rpi_ws281x; calibration on top
     └── logsetup.py         shared logger -> stderr + pi/log.txt (see Logging)
 ```
