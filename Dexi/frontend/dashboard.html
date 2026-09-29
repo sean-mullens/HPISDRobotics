@@ -200,20 +200,25 @@
   <span class=chip id=link_pi><i class=dot></i>pi</span>
   <span class=chip id=link_vision><i class=dot></i>vision</span>
  </div>
+ <button class=d onclick="act('kill_all')" title="force disarm - motors stop instantly, even mid-air">Kill all</button>
  <button class=s id=theme type=button>Theme</button>
 </header>
 
 <main>
  <section id=p1>
-  <h2>Autonomous route<span class=nextup><s>Next</s><b id=route_next_id>0</b></span></h2>
+  <h2>Autonomous route<span class=nextup><s>State</s><b id=route_state>idle</b><s>Next</s><b id=route_next_id>0</b></span></h2>
   <div class=autorow>
    <div class=route id=route></div>
    <div class=autoside>
     <div class="grp grp2">
-     <button onclick="act('ro_run_route')">Run</button>
+     <button onclick="act('ro_run_route')" title="offboard, arm, climb, ID 0-6, land">Fly route</button>
      <button class=d onclick="act('ro_stop_route')">Stop</button>
      <button class=s onclick="act('route_reset')">Reset</button>
     </div>
+    <div class=fld style=margin-top:6px><label for=hgt>height</label>
+     <input type=range id=hgt min=0.2 max=1.5 step=0.1 value=1.0
+            oninput="climb_m.value=this.value" onchange="act('route_climb',+this.value)">
+     <output id=climb_m for=hgt>1.0</output><u>m</u></div>
    </div>
   </div>
  </section>
@@ -266,10 +271,12 @@
   <h2>Flight</h2>
   <div class=stats>
    <div><s>Mode</s><b id=ro_mode>—</b></div>
+   <div><s>Armed</s><b id=ro_armed>no</b></div>
+   <div><s>Control</s><b id=ro_control>stopped</b></div>
+   <div><s>Position</s><b id=ro_position>waiting</b></div>
    <div><s>Battery</s><b id=battery_voltage>—</b></div>
-   <div><s>Left</s><b id=px4tel_battery>—</b></div>
-   <div><s>Flight time</s><b id=battery_flight_time>—</b></div>
   </div>
+  <div class=scanstatus><span id=ro_command>ready</span></div>
 
   <div class=div></div>
   <h3>Position</h3>
@@ -287,21 +294,13 @@
 
   <div class=div></div>
   <h3 style=margin-bottom:9px>Controls</h3>
-  <div class=cap style=margin-top:0>Direct</div>
+  <div class=cap style=margin-top:0>Flight</div>
   <div class=grp>
-   <button onclick="act('atl_arm')">Arm</button>
-   <button class=s onclick="act('atl_takeoff')">Takeoff</button>
-   <button class=s onclick="act('atl_land')">Land</button>
-   <button class=d style=grid-column:1/-1 onclick="act('atl_disarm')">Disarm</button>
-  </div>
-  <div class=cap>Offboard</div>
-  <div class=grp>
-   <button class=s onclick="act('ro_hb')">Heartbeat</button>
-   <button class=s onclick="act('ro_loop')">Loop</button>
-   <button class=s onclick="act('ro_arm')">Arm</button>
-   <button class=s onclick="act('ro_offboard')">Offboard</button>
-   <button class=s onclick="act('ro_takeoff')">Takeoff</button>
+   <button class=s onclick="act('ro_offboard')">Prepare</button>
+   <button onclick="act('ro_arm')">Arm</button>
+   <button class=s onclick="act('ro_takeoff')">Takeoff + hold</button>
    <button class=d onclick="act('ro_land')">Land</button>
+   <button class=d onclick="act('ro_disarm')">Disarm</button>
   </div>
   <div class=cap>Nudge</div>
   <div class=grp>
@@ -367,6 +366,8 @@ function apply(topic,value){
     case 'scan_mode':       $('scan_mode').value=value; return;
     case 'image_threshold': $('image_threshold').value=value; $('thr').value=value; return;
     case 'flash_period':   $('flash_period').value=value; return;
+    case 'climb_m':        $('climb_m').value=value; $('hgt').value=value; return;
+    case 'ro_armed':       $('ro_armed').textContent=value==null?'—':value?'yes':'no'; return;
     case 'link_ros': link('link_ros',value); return;
     case 'link_pi':  link('link_pi',value);  return;
     case 'link_vision': link('link_vision',value); return;
