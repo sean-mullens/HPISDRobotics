@@ -8,8 +8,8 @@
 Ports AVRNodeBackup.json. Enabled: LED Demo, April Tag Scanner, Flash LED New,
 Container Pusher Motors, Telemetry UI. Disabled (widgets shown, flow started
 only with AVR_ALL=1): Laser, Laser Demo, PX4 Telemetry, PX4 Arm/Takeoff/Land,
-PX4 Raw Offboard Demo, AVR 2024 Mission 1, the three Compute Kit bring-up tabs.
-Plus Mission Image Scanner, new for the 2026 game.
+PX4 Raw Offboard Demo and the three Compute Kit bring-up tabs. Plus Mission Image
+Scanner, new for the 2026 game.
 """
 import os
 import signal
@@ -22,7 +22,6 @@ from dexi import Dexi
 from logsetup import LOG_PATH, get_logger
 from rosbridge import RosBridge
 from flows.april_tag_yolo_scanner import AprilTagYoloScanner
-from flows.avr_mission1 import AvrMission1
 from flows.compute_kit import ComputeKit
 from flows.container_pusher import ContainerPusher
 from flows.flash_led_controller import FlashLedController
@@ -55,10 +54,8 @@ def build():
     px4_tel = PX4Telemetry(FlowContext(bus), ros)
     px4_atl = PX4ArmTakeoffLand(FlowContext(bus), dexi, ros)
     px4_off = PX4RawOffboard(FlowContext(bus), dexi, ros, scanner.route)
-    avr = AvrMission1(FlowContext(bus), dexi, ros)
-
     tabs = [led_demo, flash, scanner, mission_scanner, container, telemetry,
-            laser, laser_demo, compute_kit, px4_tel, px4_atl, px4_off, avr]
+            laser, laser_demo, compute_kit, px4_tel, px4_atl, px4_off]
 
     handlers = {
         # LED Demo

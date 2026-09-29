@@ -123,7 +123,6 @@ AVR/
 | `px4_telemetry.py` | PX4 Telemetry (disabled) |
 | `px4_arm_takeoff_land.py` | PX4 Arm, Takeoff, and Land (disabled) |
 | `px4_raw_offboard.py` | PX4 Raw Offboard Demo (disabled) — 10 Hz heartbeat + setpoint threads; **2026** `run_route()` chains 1 m nudges through the Phase 1 route, gated on `RouteProgress` reaching each checkpoint — open-loop, not visual-servo; tune `CHECKPOINT_TIMEOUT_S` and `STEP_M` against the real hardware |
-| `avr_mission1.py` | AVR 2024 Mission 1 (disabled) — break-beam + AprilTag mission |
 
 ## Calibration — verify against your drone
 

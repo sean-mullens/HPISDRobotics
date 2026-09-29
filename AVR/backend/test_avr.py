@@ -18,7 +18,6 @@ from context import Bus, FlowContext
 from dexi import Dexi, led_effect, led_ring_color, servo_control, vehicle_command, write_gpio
 from flows.april_tag_yolo_scanner import apriltag_detections, yolo_detections, \
     AprilTagYoloScanner
-from flows.avr_mission1 import AvrMission1
 from flows.compute_kit import ComputeKit
 from flows.container_pusher import ContainerPusher, threshold
 from flows.flash_led_controller import FlashLedController
@@ -277,17 +276,6 @@ sc2._on_apriltag({"detections": [{"id": 0}]})
 assert sc2.route.next_id == 1
 sc2._on_apriltag({"detections": [{"id": 5}]})   # out of order -> ignored
 assert sc2.route.next_id == 1
-
-# -- avr mission: beam arms white, then tag id sets colour -------------
-d = FakeDexi()
-r = FakeRos()
-avr = AvrMission1(ctx(), d, r)
-avr.start()
-r.subs["/dexi/gpio_input_22"]({"data": True})
-assert d.calls[-1] == ("led", "white"), d.calls
-r.subs["/detections"]({"detections": [{"id": 1}]})
-assert d.calls[-1] == ("led", "red"), d.calls
-avr.stop()
 
 # -- px4 raw offboard: relative move math ------------------------------
 r = FakeRos()
