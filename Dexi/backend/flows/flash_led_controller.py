@@ -12,7 +12,9 @@ import threading
 
 MANUAL_PRIORITY = ["manual_red_state", "manual_green_state", "manual_blue_state",
                    "manual_yellow_state", "manual_orange_state", "manual_purple_state"]
-SOURCES = MANUAL_PRIORITY + ["manual_aura_state", "aprilTagState", "missionImageState"]
+# routeState sits ahead of the scanners: mid-route the LED must HOLD the last
+# checkpoint's colour, not follow whatever tag happens to be in frame
+SOURCES = MANUAL_PRIORITY + ["routeState", "manual_aura_state", "aprilTagState", "missionImageState"]
 DEFAULT_PERIOD_MS = 200
 
 

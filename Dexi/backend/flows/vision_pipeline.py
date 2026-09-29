@@ -152,7 +152,7 @@ class VisionPipeline:
             for detection in tags + images:
                 detection["bbox"] = [round(v / scale) for v in detection["bbox"]]
 
-        self.scanner.on_apriltag({"detections": tags})
+        self.scanner.on_apriltag({"detections": tags, "w": w, "h": h})   # w/h: the route turns pixels into metres
         for d in tags:
             overlay.append(self._box(d["bbox"], f"tag {d['id']}", 1.0,
                                      ROUTE_COLOR_BY_ID.get(d["id"], "")))

@@ -38,7 +38,7 @@ class TelemetryUI:
     def start(self):
         self.ros.subscribe("/cam0/image_raw/compressed", self._on_frame)
         self.ros.subscribe("/fmu/out/battery_status", self._on_battery,
-                           message_type="std_msgs/msg/String", throttle_rate=1000)
+                           message_type="px4_msgs/msg/BatteryStatus", throttle_rate=1000)
 
     # -- subscriptions ---------------------------------------------------
     def _on_frame(self, payload):

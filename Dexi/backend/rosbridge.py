@@ -17,6 +17,28 @@ from logsetup import get_logger
 
 DEFAULT_URL = ROSBRIDGE_URL
 log = get_logger("ros")
+PX4_QOS = {
+    "history": "keep_last", "depth": 1,
+    "reliability": "best_effort", "durability": "transient_local",
+}
+
+
+def subscribe_topic(topic, callback, qos=None):
+    """roslibpy has no QoS argument yet; rosbridge does. PX4 output silently
+    disappears behind rosbridge's reliable default without this profile."""
+    if not qos:
+        topic.subscribe(callback)
+        return
+    if topic._subscribe_id:
+        return
+    topic._subscribe_id = f"subscribe:{topic.name}:{topic.ros.id_counter}"
+    topic.ros.on(topic.name, callback)
+    topic._connect_topic(roslibpy.Message({
+        "op": "subscribe", "id": topic._subscribe_id,
+        "type": topic.message_type, "topic": topic.name,
+        "compression": topic.compression, "throttle_rate": topic.throttle_rate,
+        "queue_length": topic.queue_length, "qos": qos,
+    }))
 
 
 class RosBridge:
@@ -89,7 +111,7 @@ class RosBridge:
                 return
             topic = roslibpy.Topic(self._client, name, mtype,
                                    throttle_rate=throttle_rate, queue_length=1)
-            topic.subscribe(callback)
+            subscribe_topic(topic, callback, PX4_QOS if name.startswith("/fmu/out/") else None)
             with self._lock:
                 self._topics[name] = topic
             log.info(f"subscribed {name} ({mtype})")

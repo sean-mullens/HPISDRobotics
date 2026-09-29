@@ -38,6 +38,8 @@ class AprilTagScanner:
         ctx.set("aprilTagToggle", True)
         ctx.set("previousAprilTagColor", "black")
         self.route = RouteProgress()
+        self.tag_sink = None        # autonomous route's on_tags, wired in main.build
+        self.navigation_owns_progress = False
         self.reset_route()
 
     # -- Phase 1 route (dashboard: "Reset Route" / "Mark Manual") --------
@@ -68,10 +70,12 @@ class AprilTagScanner:
     def on_apriltag(self, payload):
         if not self.ctx.get("aprilTagToggle"):
             return
+        if self.tag_sink is not None:
+            self.tag_sink(payload)
         status, color = apriltag_detections(payload)
         self.ctx.bus.emit("apriltag_status", status)
         detections = (payload or {}).get("detections", []) or []
-        if len(detections) == 1 and self.route.advance(detections[0].get("id")):
+        if not self.navigation_owns_progress and len(detections) == 1 and self.route.advance(detections[0].get("id")):
             self.ctx.bus.emit("route_next_id", self.route.next_id)
             if self.route.done:
                 self.ctx.bus.emit("route_bonus_eligible", self.route.autonomous)

@@ -22,13 +22,23 @@ CMD_ARM_DISARM = 400
 CMD_NAV_TAKEOFF = 22
 CMD_NAV_LAND = 21
 CMD_DO_SET_MODE = 176
+FORCE_DISARM = 21196    # PX4 magic param2: disarm even in the air. motors stop dead, drone drops
 
 
 # -- request builders (1:1 with the DEXI node behaviour) ------------------
 def vehicle_command(command, **params):
     """Port of the `ros2-publish` -> /fmu/in/vehicle_command path and the
     `arm` / `disarm` / `land` nodes."""
-    msg = {"command": int(command)}
+    msg = {
+        "timestamp": time.time_ns() // 1000,
+        "command": int(command),
+        "target_system": 1,
+        "target_component": 1,
+        "source_system": 1,
+        "source_component": 1,
+        "confirmation": 0,
+        "from_external": True,
+    }
     for i in range(1, 8):
         key = f"param{i}"
         if params.get(key) is not None:
@@ -56,8 +66,14 @@ class Dexi:
     def vehicle_command(self, command, **params):
         log.debug(f"vehicle_command(cmd={command}, {params})  -> rosbridge "
              f"publish {VEHICLE_COMMAND_TOPIC}")
-        self.ros.publish(VEHICLE_COMMAND_TOPIC, VEHICLE_COMMAND_TYPE,
-                         vehicle_command(command, **params))
+        # rosbridge sits one discovery hop above PX4; repeat action commands so
+        # the first packet cannot disappear while that publisher comes up.
+        for confirmation in range(3):
+            msg = vehicle_command(command, **params)
+            msg["confirmation"] = confirmation
+            self.ros.publish(VEHICLE_COMMAND_TOPIC, VEHICLE_COMMAND_TYPE, msg)
+            if confirmation < 2:
+                time.sleep(0.05)
 
     def arm(self):
         self.vehicle_command(CMD_ARM_DISARM, param1=1, param2=0)
@@ -67,6 +83,9 @@ class Dexi:
 
     def land(self):
         self.vehicle_command(CMD_NAV_LAND)
+
+    def kill(self):
+        self.vehicle_command(CMD_ARM_DISARM, param1=0, param2=FORCE_DISARM)
 
     def set_mode(self, base_mode, custom_mode, sub_mode=0):
         self.vehicle_command(CMD_DO_SET_MODE, param1=base_mode, param2=custom_mode,
