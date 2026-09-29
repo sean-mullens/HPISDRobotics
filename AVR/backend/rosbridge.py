@@ -1,7 +1,7 @@
 """rosbridge websocket client.
 
 The Node-RED backup reached ROS 2 through rosbridge. The AVR drone runs the same
-DroneBlocks stack as the DEXI (a Compute Kit retrofit onto a pre-2025 airframe),
+DroneBlocks stack as the DEXI (with a Compute Kit retrofit),
 so the `ros2-*` nodes are the same ones; every `ros2-websocket-server` in
 AVRNodeBackup.json is `ws://192.168.4.1:9090`. This wraps `roslibpy`, the direct
 Python equivalent, and degrades to a logging no-op when the bridge is

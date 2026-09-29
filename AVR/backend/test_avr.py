@@ -135,6 +135,12 @@ in_code = set(dash.handlers)
 assert not in_page - in_code, f"dashboard buttons with no handler: {sorted(in_page - in_code)}"
 assert not in_code - in_page, f"handlers with no dashboard button: {sorted(in_code - in_page)}"
 
+# -- dashboard presentation stays aligned with DEXI ----------------------
+dexi_page = (HERE.parent.parent / "Dexi" / "frontend" / "dashboard.html").read_text()
+for shared_style in ("--page:#0b0c0e", "--accent:#31bfa6", "class=beacon",
+                     'grid-template-areas:"p1 p1 p1" "sig cam fly"', "id=theme"):
+    assert shared_style in page and shared_style in dexi_page, shared_style
+
 # -- 2026 game_config: route/Hangar tag -> LED colour map -----------------
 assert ROUTE_COLOR_BY_ID == {0: "yellow", 1: "red", 2: "green", 3: "blue",
                              4: "purple", 5: "orange", 6: "magenta"}

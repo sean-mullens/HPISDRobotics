@@ -2,7 +2,7 @@
 
 Control code for three robots:
 
-- **`AVR/`** — the AVR drone: a pre-2025 AVR airframe with a DroneBlocks Compute
+- **`AVR/`** — the AVR drone: an AVR airframe with a DroneBlocks Compute
   Kit. Python port of `AVR/backend/AVRNodeBackup.json` (all 21 Node-RED tabs).
 - **`Dexi/`** — the DEXI-5 drone. Python port of
   `Dexi/backend/DexiNodeBackup.json` (all 9 tabs).

@@ -14,6 +14,8 @@ Scanner, new for the 2026 game.
 import os
 import signal
 import threading
+import time
+import urllib.request
 import webbrowser
 
 from context import Bus, FlowContext
@@ -125,6 +127,24 @@ def build():
     return ros, tabs, dash
 
 
+LINK_POLL_S = 2.0
+
+
+def _link_watch(ros, bus):
+    pi_url = os.environ.get("AVR_PI_URL", "").rstrip("/") or None
+    while True:
+        bus.emit("link_ros", bool(ros.connected))
+        if pi_url is None:
+            bus.emit("link_pi", None)
+        else:
+            try:
+                urllib.request.urlopen(pi_url + "/", timeout=1).read()
+                bus.emit("link_pi", True)
+            except Exception:
+                bus.emit("link_pi", False)
+        time.sleep(LINK_POLL_S)
+
+
 def main():
     log.info(f"log file: {LOG_PATH}")
     log.info("env: "
@@ -151,6 +171,7 @@ def main():
 
     signal.signal(signal.SIGINT, shutdown)
     signal.signal(signal.SIGTERM, shutdown)
+    threading.Thread(target=_link_watch, args=(ros, dash.bus), daemon=True).start()
     open_host = "127.0.0.1" if dash.host in ("0.0.0.0", "") else dash.host
     url = f"http://{open_host}:{dash.port}/"
     log.info(f"AVR dashboard: {url}  (ROS {ros.host}:{ros.port})")

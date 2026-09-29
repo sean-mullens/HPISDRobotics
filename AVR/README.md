@@ -1,6 +1,6 @@
 # AVRCode — Python port of the AVR Node-RED backup
 
-The AVR is a **pre-2025 AVR airframe with a DroneBlocks Compute Kit** bolted on,
+The AVR is an **AVR airframe with a DroneBlocks Compute Kit** bolted on,
 so it runs the same DroneBlocks ROS 2 stack the DEXI-5 does — every
 `ros2-websocket-server` in `backend/AVRNodeBackup.json` is `ws://192.168.4.1:9090`
 and every actuator node is a `@droneblocks/node-red-dexi` one. The legacy Bell
