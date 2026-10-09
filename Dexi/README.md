@@ -158,84 +158,131 @@ emergency-stop procedure.
 
 ## Autonomous route (Phase 1)
 
-### Onboard stability controller
+### Flight and hover controls
 
-Dashboard flight buttons now use `pi/flight_owner.py` on port 8091. The Pi
-processes its camera locally, matches each capture to PX4 attitude, and publishes
-native ROS setpoints. Laptop Wi-Fi carries commands/status, not the visual
-control loop. `backend/flows/px4_raw_offboard.py` remains a legacy reference and
-its old simulation is retained; the dashboard no longer starts that controller.
+The dashboard uses one controller, `backend/flows/px4_raw_offboard.py`, over the
+working rosbridge connection. There is no flight token or authorization step.
+It accepts this DEXI's actual telemetry: `vehicle_odometry` supplies position
+when `vehicle_local_position` is silent, and `vehicle_control_mode` supplies the
+armed/Offboard state when `vehicle_status` is silent.
 
-The new flow is prepare → arm → takeoff → acquire launch tag → center → settle.
-Takeoff alone holds over the launch tag. Fly route repeats center/settle at each
-checkpoint; detections and centering timeouts never skip a checkpoint. Nudge
-buttons work only from a settled manual hold: 10 cm horizontally (25 cm total
-offset limit) or 5 cm vertically. Camera-based stability uses a fixed takeoff
-heading and allows the small tilt PX4 needs to correct drift.
+Prepare starts the 20 Hz setpoint stream, pauses the stock DEXI setpoint manager,
+and requests Offboard mode. Arm, Land and Disarm confirm state where the aircraft
+publishes it. Nudge moves 10 cm horizontally or 5 cm vertically. PX4 still owns
+its estimator, arming checks and Offboard-loss failsafe.
 
-Before first deployment, fill in the `STABILITY` section of `config.py`:
+Hover test is one press: it arms, enters Offboard, climbs to the dashboard height,
+then continuously centers over AprilTag 0 (`HOVER_TAG_ID`). It lands if position
+becomes stale or the tag is lost. Start directly over tag 0 with AprilTag scan mode enabled.
+The camera overlay draws CMD (yellow: where the controller is pushing) and PX4 VEL
+(cyan: where PX4 says it is moving).
+The camera direction and field-of-view controls on the calibration panel apply to
+both hover centering and the autonomous route.
 
-- Measured marker edge size, camera optical-to-body-FRD quaternion and mounting
-  offset. CameraInfo must match the actual resolution and distortion model.
-  Known-size tag pose supplies metric distance to the marker itself, avoiding
-  confusion between floor range and raised-pad altitude.
-- A private random `FLIGHT_TOKEN`, shared by the laptop and Pi. Movement commands
-  require this token; status is read-only. Flight-start tickets and session
-  sequence numbers prevent reconnects from replaying an old flight.
-- A launch marker visible at hover height (default ID 7), distinct from route
-  IDs 0–6. Measure the first leg in `control.first_distance`; subsequent spacing
-  defaults to 59 inches.
-
-Run `./setup.sh` once to install the new `dexi-flight.service`; subsequent code
-updates use `./update.sh`. Its ROS environment must supply `rclpy`, `px4_msgs`,
-`sensor_msgs`, NumPy and OpenCV with `aruco`. The launcher sources the Pi's ROS
-and workspace overlays. Inspect `journalctl -u dexi-flight -f` for startup or
-calibration failures. Deployment does not arm the aircraft or change PX4 parameters.
-
-Stop competing Offboard controllers before flight. The owner checks publisher
-discovery and refuses to arm while the stock manager or another writer is
-present. Merely pausing stock setpoints does not guarantee exclusive heartbeat
-ownership. The UI names the competing node. On a disarmed DEXI, DroneBlocks'
-current workaround for the stock manager is
-`sudo pkill -9 -f px4_offboard_manager`; its bringup service may recreate the
-node after a restart. No service is automatically killed by this controller.
-
-Validation is deliberately explicit: `camera_calibrated`,
-`transport_validated`, and `fallback_validated` default to false. The UI reports
-each blocker. Set them only after the respective calibration, installed-firmware
-SITL/transport, and existing PX4 Offboard-loss tests pass. The controller needs
-fresh NED odometry, control mode, vehicle status, failsafe flags, and landed
-state; it does not substitute “manual” or “landed” for missing telemetry.
+Run `./setup.sh` while connected to DEXI Wi-Fi. It installs the hardware agent and
+rosbridge and disables the abandoned `dexi-flight.service`, preventing a second
+Offboard publisher. `./update.sh` copies later Pi-side changes and also keeps that
+service disabled. Neither command arms the aircraft or changes PX4 parameters.
 
 Run these checks:
 
 ```sh
-.venv/bin/python backend/test_stability.py
 .venv/bin/python backend/test_dexi.py --offline
 ```
 
-The first simulates dynamics, sensor drift, camera delay/dropouts, expiring
-leases, mode changes, tag gaps, and a two-tag route, and checks perspective
-geometry. It never connects to hardware. The second includes these new checks
-alongside the existing dashboard/vision tests.
+The test uses mocks and never commands the aircraft. It covers the dashboard
+wiring, arming and Offboard fallbacks, setpoint stream, stock-manager pause,
+nudge sizes, hover/tag centering, route drift correction and landing behavior.
 
 On the Pi with ROS sourced, `python3 pi/test_flight_transport.py` checks native
-DDS NaN preservation using private test topics. It sends no PX4 commands and is
-not a substitute for the installed-firmware SITL checks in `STABILITY_PLAN.md`.
-In an isolated simulator, verify mixed XY velocity/Z position control, land-mode
-confirmation, manual takeover, laptop lease expiry, and Pi/controller failure.
-Do not change hardware validation flags based only on the offline simulation.
+DDS serialization and reports the live topics. It sends no PX4 flight commands.
 
-Search defaults to disabled: tag loss brakes and lands if it cannot reacquire.
-Enabling it requires both `control.search_radius` and a measured clear
-`control.search_region = [forward, right, radius]` relative to launch. Segment
-time, distance, lateral drift allowance, and stopping margins remain bounded.
-Flight decisions and attitude/tag-error telemetry are logged locally on the Pi.
+### Flight recordings
 
-### Legacy route notes
+Every Prepare / Arm / Hover test / Fly starts a recording in
+`backend/flight_logs/YYYYMMDD-HHMMSS/`. It ends 2 s after disarm, or 20 s after
+the stream stops, so the descent is included:
 
-The following describes the earlier laptop route; it is retained as historical
-context and is not the dashboard's active flight implementation.
+| File | What's in it |
+|---|---|
+| `video.mp4` | Down camera at 10 fps with tag boxes, CMD/PX4 VEL arrows, and a text strip: time, mode, state, settle reason, height and its source, tag error, setpoint push, velocity, attitude, EKF aiding |
+| `ticks.csv` | One row per PX4 pose update (~20 Hz) with the same numbers |
+| `tags.csv` | One row per tag sighting (`flight_check.py` input) |
+| `events.txt` | The whole backend log for the flight, including the 60 s before it: button presses, commands, acks, state changes, PX4 failsafe flags, estimator aiding changes, live PX4 topics, ignored tag fixes, aborts |
+
+The debug page (`/debug`) shows the same internals live: a Controller panel,
+a scrolling Flight log with a Copy button, the PX4 topic rates, and a REC chip.
+When a hover goes wrong, send the folder (or the copied log).
+
+Tag distances use the tag itself as a ruler: metres = pixels × `TAG_SIZE_M` ÷ the
+tag's side length in pixels. That needs no PX4 height and no camera field of view.
+It replaced PX4's altitude, which on 2026-10-05 overstated height by up to 0.6 m
+(the tag measured about 1.16 m when PX4 said 1.71 m), inflating every correction.
+`TAG_SIZE_M = 0.127` (5 in), measured on the printed tags. Change it at the top of
+`px4_raw_offboard.py` if you reprint them at another size.
+Height shows as `tag` on the debug page while a tag is in view. Otherwise it comes
+from a rangefinder if one is bridged, else from height above where you pressed Prepare.
+
+Hover safety limits (top of `px4_raw_offboard.py`): the yaw sent to PX4 is at most
+`YAW_STEP_DEG` (3°) off the current heading, so it only ever turns slowly and slightly.
+The setpoint stays within `HOVER_LEASH_M` (0.3 m) of the drone, and moves at most
+`HOVER_SPEED_MS` (0.2 m/s).
+
+**Recommended hover test:** take off by RC in Position mode, bring the drone to
+0.5–0.8 m over tag 0, then press **Hover test**. Already flying, it skips arming and
+the climb, holds that height in Offboard, and centres on the tag; the height slider
+and Up/Down still work relative to it. Flip the RC mode switch at any time to take back
+control: leaving Offboard stops the backend. Pressing it on the ground arms and climbs
+by itself, but that unattended takeoff is where the 2026-10-05 drift happened.
+
+Hover test steers off tag 0 from its first sighting, including during the climb.
+Below about 0.3 m the camera can't see the tag, so drift off the pad is PX4's own
+position hold. On 2026-10-05 that hold drifted the tag out of view in about 1 s. Before
+blaming the hover code:
+- **Level Horizon** (QGC → Vehicle Setup → Sensors) on a level surface. The drone sat at
+  +2.5° roll on the ground at both headings, about a 0.4 m/s² sideways push on takeoff.
+  Arming now logs a warning above `LEVEL_WARN_DEG`.
+- **PX4 Position mode by RC, no laptop:** if it drifts there too, the optical flow
+  sensor isn't tracking (texture/light under it, lens, flow/range calibration). PX4
+  logged only about 10 cm while the floor slid 30+ cm. No backend code can fix that.
+- Centre the drone **on** tag 0. The 16:46:57 attempt never saw it.
+
+### Proving the camera and PX4 agree
+
+Every tag sighting while setpoints stream (Prepare, hover test, route) is saved
+to that flight's `tags.csv`. A floor tag never moves, so PX4 position plus the
+camera offset should give the same point every time; `backend/flight_check.py`
+fits the camera rotation, mirror, scale and delay that make that true:
+
+1. **Placement check (props off, no PX4 needed).** Turn on AprilTag scan, hold the
+   drone level about 0.7 m over tag 0, then watch "Tag is … of the nose" in the
+   debug page's Controller panel. Move the drone so the tag is physically
+   **ahead of the nose**: it must read `ahead`. Then move it so the tag is off the
+   **drone's right side**: it must read `right`. If not, change **camera** (rotation)
+   and **mirror** under Tune until both are right. They only change while disarmed,
+   and only until restart, so copy the final values into `CAM_ROT_DEG` / `CAM_MIRROR`
+   at the top of `px4_raw_offboard.py`.
+2. Props off, optional: Prepare, then carry the drone in a ~1 m loop around tag 0
+   for 30 s, then run `.venv/bin/python backend/flight_check.py`. For a log that
+   never armed, it judges camera direction only. PX4 holds its position estimate on
+   the ground (it reported 16% of the 2026-10-05 carry), so scale and delay can only
+   come from a hover log. It refuses to judge at all when PX4 barely moved, and it
+   drops sightings taken during a telemetry dropout. Even a carry "PASS" can be wrong:
+   the 16:37 carry passed at 180°, but the 17:08 hover showed 180° was backwards.
+   For a flown log, flight_check also runs the **push test**: after each push toward
+   the tag, did the tag get closer? At 180° it got further away 87% of the time, so
+   `CAM_ROT_DEG` is now 0. In flight, an error that grows 10 cm in 1.5 s while steering
+   at the tag lands the drone with "camera direction wrong?".
+3. Props on, RC ready: hover test at 0.5-0.7 m for 30-60 s, land, rerun it. It
+   has to print PASS, and the hover line should show p95 tag error under ~15 cm.
+   If it asks for `CAM_LAG_S`, set it in `px4_raw_offboard.py` and retest.
+
+If `events.txt` shows `PX4 position telemetry: SILENT` or `ros link DOWN`, the
+Wi-Fi/rosbridge link stalled, and the camera usually stalls with it. The camera
+topic is throttled to `VISION_FPS` to keep that load off the Pi. In flight, a
+stall lands the drone after `POS_STALE_S`.
+
+### Route notes
 
 **Fly route** does offboard → arm → climb → ID 0–6 → land, hands-off. The 7
 tags are a fixed straight line 59" apart, so each tag the downward camera sees

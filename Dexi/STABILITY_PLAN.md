@@ -2,17 +2,23 @@
 
 Priority: hold a fixed visual target before attempting the autonomous route. Make this a backend behavior using the camera and PX4 telemetry already available. Leave flight-controller parameters alone unless flight logs later show a sensor or airframe fault.
 
-Implementation (2026-09-29): `pi/stability.py` implements the state machine and
-control limits; `pi/flight_owner.py` owns native PX4 publishing, local camera
-processing, and command expiration; `backend/flows/stability_control.py` connects
-the dashboard. Capture-time pose matching uses the Pi/ROS clock shared through
-PX4's XRCE synchronization and rejects stale/mismatched stamps. Calibrated
-known-size tag pose provides marker-relative metric geometry without assuming
-floor range equals height above a raised tag. Takeoff heading is held; tag-derived
-yaw alignment remains optional and is not enabled. Offline dynamics/geometry
-checks are runnable in `backend/test_stability.py`. Native DDS loopback has a
-separate Pi script. Installed-PX4 SITL and real hover trials have not been run in
-this workspace; their readiness flags remain false. See README for deployment.
+Implementation (2026-10-03): `backend/flows/px4_raw_offboard.py` is the single
+flight controller used by the dashboard. It streams PX4 position setpoints at
+20 Hz, pauses the stock DEXI manager while active, accepts odometry/control-mode
+fallbacks present on this aircraft, and continuously corrects hover drift over
+AprilTag 0 (`HOVER_TAG_ID`). There is no second HTTP flight owner or authorization layer.
+In-flight checks (all in that file, `STABILITY CHECKS` block): tilt > 20° lands;
+stale position lands; after the climb, an invalid estimate or estimator reset
+lands; leaving Offboard without a land command stops autonomy (pilot has it);
+climb completes only at height with vertical speed < 0.1 m/s; a tag counts
+only after the `Settle` gate (error ≤ 0.10 m with 0.15 m hysteresis, camera and
+PX4 speed < 0.10 m/s, yaw within 5°, rates < 8°/s) holds for 1 s; no settle in
+15 s lands, never skips; unseen tags never count; land is confirmed by PX4
+leaving Offboard then disarming; dashboard disarm needs the arming height.
+Not ported: capture-time pose interpolation, calibrated-camera geometry, the
+velocity/NaN setpoint contract (rosbridge can't carry NaN), and the config
+validation flags that blocked flight.
+Offline flight-path checks live in `backend/test_dexi.py`; see README for bring-up.
 
 The course markers are **AprilTags**, not generic QR codes. The current detector already reads their IDs and boxes. DroneBlocks identifies this DEXI-5's positioning as optical flow plus a downward range sensor; flow has no absolute XY reference. Its [AprilTag project](https://github.com/DroneBlocks/dexi_apriltag) reports PX4 local-position drift on a DEXI and demonstrates tag-relative hold. [Hardware reference](https://droneblocks.io/hardware/dexi-5/).
 
@@ -54,7 +60,7 @@ Configure maximum capture age and matching-sample skew from measured end-to-end 
 
 ## Expiring commands and backend loss
 
-The setpoint owner runs on the Pi and accepts motion requests with a monotonically increasing sequence and an expiring lease. A heartbeat must not renew an expired movement request. On laptop disconnect, route-worker stall, stale vision during centering, or expired commands, the Pi cancels forward demand and executes the bounded brake/land policy using fresh local telemetry. Watchdog checks run independently of image processing.
+Superseded: there is no Pi-side owner or lease. `px4_raw_offboard.py` lands on stale position (`POS_STALE_S`) or a lost launch tag; if the laptop link drops, PX4's Offboard-loss failsafe takes over.
 
 If the Pi controller or its PX4 link fails, PX4's existing Offboard-loss response is the fallback. Read and verify the current action/timeout and test controller termination and link loss in simulation. No flight-parameter write is part of this plan. If the current fallback cannot meet the tested envelope, report the unmet prerequisite and block autonomous flight. A disconnected laptop cannot send a landing command.
 
