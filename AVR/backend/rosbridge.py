@@ -12,6 +12,7 @@ URL comes from ROS2_WEBSOCKET_URL (default ws://192.168.4.1:9090), same as the b
 import os
 from collections.abc import Mapping
 import threading
+from collections import deque
 from urllib.parse import urlparse
 
 import roslibpy
@@ -20,6 +21,34 @@ from logsetup import get_logger
 
 DEFAULT_URL = "ws://192.168.4.1:9090"
 log = get_logger("ros")
+
+
+def off_reactor(callback, name):
+    """roslibpy runs callbacks on its reactor thread, but handlers take controller
+    locks and make blocking sends/service calls that need that same thread: a
+    callback waiting there stalls Kill/Land or hangs the reactor for good. Each
+    subscription gets its own thread; if a handler falls behind, oldest messages drop."""
+    pending = deque(maxlen=8)
+    ready = threading.Condition()
+
+    def worker():
+        while True:
+            with ready:
+                while not pending:
+                    ready.wait()
+                payload = pending.popleft()
+            try:
+                callback(payload)
+            except Exception:
+                log.exception(f"{name} handler failed")
+
+    threading.Thread(target=worker, daemon=True, name=f"ros {name}").start()
+
+    def enqueue(payload):
+        with ready:
+            pending.append(payload)
+            ready.notify()
+    return enqueue
 
 
 class RosBridge:
@@ -92,7 +121,7 @@ class RosBridge:
                 return
             topic = roslibpy.Topic(self._client, name, mtype,
                                    throttle_rate=throttle_rate, queue_length=1)
-            topic.subscribe(callback)
+            topic.subscribe(off_reactor(callback, name))
             with self._lock:
                 self._topics[name] = topic
             log.info(f"subscribed {name} ({mtype})")
