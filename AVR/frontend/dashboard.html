@@ -13,6 +13,8 @@
  table.map td input{width:34px;text-align:center}
 </style>
 
+<div class=group role=status id=flight_health>Legacy autonomous flight disabled: safety supervision unavailable.</div>
+<div class=group role=alert id=action_error></div>
 <h2>LED Demo</h2>
 <div class=group>
  <button onclick="act('led_demo_purple')">Purple LED</button>
@@ -160,13 +162,39 @@
 </div>
 
 <script>
-function act(a,v){fetch('/action',{method:'POST',headers:{'Content-Type':'application/json'},
-  body:JSON.stringify({action:a,value:v===undefined?null:v})});}
+async function act(a,v){
+ try{
+  const response=await fetch('/action',{method:'POST',headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({action:a,value:v===undefined?null:v})});
+  if(!response.ok) throw new Error(await response.text());
+  document.getElementById('action_error').textContent='';
+ }catch(error){document.getElementById('action_error').textContent=String(error);}
+}
+for(const button of document.querySelectorAll('button[onclick]')){
+ const action=button.getAttribute('onclick').match(/act\('([^']+)'/);
+ if(action && /^(ro_|atl_)/.test(action[1]) && !['ro_land','ro_stop_route','atl_land'].includes(action[1])){
+  button.disabled=true;
+ }
+}
+let telemetrySeen=-Infinity;
+function telemetryHealth(){
+ const stale=performance.now()-telemetrySeen>3500;
+ document.getElementById('flight_health').textContent='Legacy flight disabled: supervision unavailable.'+
+  (stale?' Telemetry stale / unknown.':' Telemetry arriving; not flight authorization.');
+ if(stale) for(const id of ['ro_mode','ro_x','ro_y','ro_z','atl_altitude']){
+  const el=document.getElementById(id); if(el) el.textContent='unknown / stale';
+ }
+}
+setInterval(telemetryHealth,250);
 const es=new EventSource('/events');
+es.onerror=()=>{telemetrySeen=-Infinity; telemetryHealth();};
 es.onmessage=e=>{const m=JSON.parse(e.data);
+ if(['ro_x','ro_mode','atl_altitude'].includes(m.topic)){
+  telemetrySeen=performance.now()-1000*(Number.isFinite(m.age_s)?m.age_s:Infinity);
+ }
  if(m.topic==='camera_frame'){document.getElementById('cam').src=m.value;return;}
  if(m.topic==='camera_freeze'){const f=document.getElementById('freeze');f.hidden=false;f.src=m.value;return;}
- if(m.topic==='servo_extended'){document.getElementById('servo_extended').style.background=m.value?'#008000':'#ff0000';return;}
+ if(m.topic==='servo_extended'){document.getElementById('servo_extended').style.background=m.value==null?'#888':m.value?'#008000':'#ff0000';return;}
  if(m.topic==='ck_laser_pulsing'){document.getElementById('ck_laser_pulsing').style.background=m.value?'#008000':'#888';return;}
  if(m.topic==='avr_beam'){document.getElementById('avr_beam').style.background=
    (m.value&&m.value!=='-')?m.value:'#888';return;}
