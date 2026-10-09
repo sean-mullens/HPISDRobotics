@@ -14,7 +14,8 @@ if ! grep -qi raspberry /proc/device-tree/model 2>/dev/null; then
     echo "[setup] copying the Pi runtime to $PI_SSH:~/Dexi"
     ssh "$PI_SSH" 'mkdir -p ~/Dexi/pi'
     rsync -az config.py setup.sh "$PI_SSH:~/Dexi/"
-    rsync -az pi/*.py pi/*.sh "$PI_SSH:~/Dexi/pi/"
+    rsync -az pi/*.py "$PI_SSH:~/Dexi/pi/"
+    ssh "$PI_SSH" 'rm -f ~/Dexi/pi/flight_owner.py ~/Dexi/pi/stability.py ~/Dexi/pi/run_flight.sh'
     ssh -t "$PI_SSH" 'chmod +x ~/Dexi/setup.sh && ~/Dexi/setup.sh'
     echo "[setup] done - the Pi services start now and on every boot"
     exit 0
@@ -33,11 +34,11 @@ if [ -n "$missing" ]; then
     sudo apt-get install -y $missing
 fi
 
-ROS_SETUP=""
+ROS_SETUP_FILES=()
 for source_file in /opt/ros/*/setup.bash "$HOME"/ros2_jazzy/install/setup.bash "$HOME"/*_ws/install/setup.bash /opt/*_ws/install/setup.bash; do
     if [ -f "$source_file" ]; then
         . "$source_file"
-        [ -z "$ROS_SETUP" ] && ROS_SETUP=$source_file
+        ROS_SETUP_FILES+=("$source_file")
     fi
 done
 
@@ -76,7 +77,20 @@ User=root
 WantedBy=multi-user.target
 EOF
 
-if [ -n "$ROS_SETUP" ] && command -v ros2 >/dev/null && ros2 pkg prefix rosbridge_server >/dev/null 2>&1; then
+if [ "${#ROS_SETUP_FILES[@]}" -gt 0 ] && command -v ros2 >/dev/null && ros2 pkg prefix rosbridge_server >/dev/null 2>&1; then
+    # keep the full overlay chain; root's login shell isn't the setup environment
+    {
+        printf '#!/usr/bin/env bash\nset -e\n'
+        for source_file in "${ROS_SETUP_FILES[@]}"; do
+            printf 'source %q\n' "$source_file"
+        done
+        printf '%s\n' \
+            'ros2 pkg prefix rosbridge_server >/dev/null' \
+            'python3 -c "from px4_msgs.msg import VehicleOdometry, VehicleStatus, VehicleControlMode, VehicleLandDetected, FailsafeFlags, VehicleLocalPosition, DistanceSensor, VehicleCommand, OffboardControlMode, TrajectorySetpoint; from sensor_msgs.msg import CameraInfo, CompressedImage"' \
+            '[ "${1:-}" = "--check" ] && exit 0' \
+            'exec ros2 launch rosbridge_server rosbridge_websocket_launch.xml'
+    } | sudo tee "$ROOT/pi/run_rosbridge.sh" >/dev/null
+    sudo env -i HOME=/root PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin /bin/bash "$ROOT/pi/run_rosbridge.sh" --check
     sudo tee /etc/systemd/system/dexi-rosbridge.service >/dev/null <<EOF
 [Unit]
 Description=Dexi rosbridge websocket
@@ -85,7 +99,7 @@ Wants=network-online.target
 StartLimitIntervalSec=0
 
 [Service]
-ExecStart=/bin/bash -lc '. "$ROS_SETUP"; exec ros2 launch rosbridge_server rosbridge_websocket_launch.xml'
+ExecStart=/bin/bash "$ROOT/pi/run_rosbridge.sh"
 Restart=on-failure
 RestartSec=5
 User=root
@@ -106,28 +120,9 @@ if [ -f /etc/systemd/system/dexi-rosbridge.service ]; then
 fi
 
 echo "[setup] hardware agent listening on port $PI_PORT"
-if command -v ros2 >/dev/null 2>&1 && python3 -c 'import cv2, numpy, rclpy, px4_msgs.msg, sensor_msgs.msg; assert hasattr(cv2, "aruco")' 2>/dev/null; then
-    sudo tee /etc/systemd/system/dexi-flight.service >/dev/null <<EOF
-[Unit]
-Description=Dexi onboard stability owner
-After=network-online.target
-Wants=network-online.target
-
-[Service]
-ExecStart=/bin/bash $ROOT/pi/run_flight.sh
-WorkingDirectory=$ROOT/pi
-Environment=PYTHONUNBUFFERED=1
-User=$USER
-Restart=on-failure
-RestartSec=5
-
-[Install]
-WantedBy=multi-user.target
-EOF
-    sudo systemctl daemon-reload
-    sudo systemctl enable dexi-flight.service
-    sudo systemctl restart dexi-flight.service
-elif command -v ros2 >/dev/null 2>&1; then
-    echo "[setup] flight owner not installed: Python needs rclpy, px4_msgs, sensor_msgs, NumPy and OpenCV aruco"
-fi
+# Flight commands use the dashboard's one controller over rosbridge. Remove the
+# abandoned second owner so it cannot publish competing Offboard messages.
+sudo systemctl disable --now dexi-flight.service 2>/dev/null || true
+sudo rm -f /etc/systemd/system/dexi-flight.service
+sudo systemctl daemon-reload
 sudo systemctl --no-pager --lines=2 status dexi-agent.service || true

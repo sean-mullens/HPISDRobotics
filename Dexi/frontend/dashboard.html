@@ -298,7 +298,7 @@
   <div class=grp>
    <button class=s onclick="act('ro_offboard')">Prepare</button>
    <button onclick="act('ro_arm')">Arm</button>
-   <button class=s onclick="act('ro_takeoff')">Takeoff + hold</button>
+   <button class=s onclick="act('ro_takeoff')" title="take off to the set height, center over AprilTag 0, then hold">Hover test</button>
    <button class=d onclick="act('ro_land')">Land</button>
    <button class=d onclick="act('ro_disarm')">Disarm</button>
   </div>
@@ -354,6 +354,7 @@ function apply(topic,value){
   switch(topic){
     case 'camera_frame':  $('cam').src=value; $('cam').hidden=false; $('cam_empty').hidden=true; return;
     case 'vision_overlay': overlay=value; drawOverlay(); return;
+    case 'flight_arrows': arrows=value; drawOverlay(); return;
     case 'flash_signal':  $('hero_sw').style.background=LED[value]||'var(--ink-muted)';
                           $('hero_name').textContent=LED[value]?value:'signal off'; return;
     case 'flash_current_color': return;              // blink phase, not the headline
@@ -377,7 +378,7 @@ function apply(topic,value){
 }
 
 // ---- detection overlay ---------------------------------------------------
-let overlay=null;
+let overlay=null, arrows=null;  // arrows: cmd/vel as (right, down) image direction, 0..1
 function drawOverlay(){
   const img=$('cam'), c=$('ovl'), g=c.getContext('2d');
   const br=c.parentElement.getBoundingClientRect();   // canvas is inset:0 on .box
@@ -396,6 +397,21 @@ function drawOverlay(){
   g.strokeStyle='rgba(255,255,255,.65)'; g.lineWidth=1;
   g.beginPath(); g.moveTo(cx-12,cy); g.lineTo(cx+12,cy);
   g.moveTo(cx,cy-12); g.lineTo(cx,cy+12); g.stroke();
+  // yellow = where the controller is pushing, cyan = where PX4 says it's moving.
+  // hovering: yellow should point at the tag. hand-carry props-off: cyan should
+  // point the way you carry it. either one backwards = inverted controls.
+  const reach=0.4*Math.min(img.naturalWidth,img.naturalHeight)*k;
+  for(const [key,col,name] of [['cmd','#ffd23f','CMD'],['vel','#3fd8ff','PX4 VEL']]){
+    const a=arrows&&arrows[key]; if(!a) continue;
+    const ex=cx+a[0]*reach, ey=cy+a[1]*reach, ang=Math.atan2(ey-cy,ex-cx);
+    g.strokeStyle=g.fillStyle=col; g.lineWidth=3;
+    g.beginPath(); g.moveTo(cx,cy); g.lineTo(ex,ey); g.stroke();
+    g.beginPath(); g.moveTo(ex,ey);
+    g.lineTo(ex-12*Math.cos(ang-.45),ey-12*Math.sin(ang-.45));
+    g.lineTo(ex-12*Math.cos(ang+.45),ey-12*Math.sin(ang+.45)); g.fill();
+    g.font='700 11px system-ui,sans-serif'; g.textBaseline='middle';
+    g.fillText(name,ex+(a[0]>=0?6:-6-g.measureText(name).width),ey);
+  }
   if(!overlay||!overlay.dets.length) return;
   const sc=k*img.naturalWidth/overlay.w;
   g.font='600 11px system-ui,sans-serif'; g.textBaseline='top';

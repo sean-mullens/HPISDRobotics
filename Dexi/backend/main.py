@@ -29,11 +29,12 @@ from context import Bus, FlowContext
 from dashboard import Dashboard
 from dexi import DEFAULT_PI_URL, Dexi
 from logsetup import LOG_PATH, get_logger
+from recorder import Recorder
 from rosbridge import RosBridge
 from flows.april_tag_scanner import AprilTagScanner
 from flows.flash_led_controller import FlashLedController
 from flows.mission_image_scanner import MissionImageScanner
-from flows.stability_control import StabilityControl
+from flows.px4_raw_offboard import PX4RawOffboard
 from flows.px4_telemetry import PX4Telemetry
 from flows.telemetry_ui import TelemetryUI
 from flows.vision_pipeline import VisionPipeline
@@ -53,13 +54,15 @@ def build():
     vision = VisionPipeline(FlowContext(bus), scanner, mission_scanner)
     telemetry = TelemetryUI(FlowContext(bus), ros, frame_sink=vision.submit)
     px4_tel = PX4Telemetry(FlowContext(bus), ros)
-    px4_off = StabilityControl(FlowContext(bus), scanner.route, flash)
+    px4_off = PX4RawOffboard(FlowContext(bus), dexi, ros, scanner.route, flash)
+    scanner.tag_sink = px4_off.on_tags
     scanner.navigation_owns_progress = True  # only confirmed centering completes navigation checkpoints
 
-    tabs = [flash, scanner, mission_scanner, telemetry, vision, px4_tel, px4_off]
+    # last, so on shutdown it closes the video after the controller's final "stopped"
+    tabs = [flash, scanner, mission_scanner, telemetry, vision, px4_tel, px4_off, Recorder(bus)]
 
     def kill_all():
-        """Request force disarm through the Pi owner, then stop lights.
+        """Request force disarm through PX4, then stop lights.
         Requires a working link; the RC kill switch remains the fallback."""
         log.warning("KILL ALL pressed - force disarm")
         px4_off.kill()
@@ -85,7 +88,8 @@ def build():
         # PX4 offboard owns the whole sequence; split control paths race each other
         "ro_arm": lambda v: px4_off.arm(),
         "ro_disarm": lambda v: px4_off.disarm(),
-        "ro_offboard": lambda v: px4_off.offboard_mode(),
+        "ro_level": lambda v: px4_off.calibrate_level(),
+        "ro_offboard": lambda v: px4_off.prepare(),
         "ro_takeoff": lambda v: px4_off.takeoff(),
         "ro_land": lambda v: px4_off.land(),
         "ro_move": lambda v: px4_off.move(v),
@@ -93,6 +97,7 @@ def build():
         "ro_run_route": lambda v: (vision.set_scan_mode("apriltag"), px4_off.run_route()),
         "ro_stop_route": lambda v: px4_off.stop_route(),
         "route_climb": lambda v: px4_off.set_climb(v),
+        "hover_time": lambda v: px4_off.set_hover_time(v),
         "route_tune": lambda v: px4_off.set_tuning(v),
     }
 
@@ -108,14 +113,19 @@ def _link_watch(ros, bus, vision):
     whether the bridge and the Pi are reachable makes every other widget a
     guess - a blank camera means 'no rosbridge', not 'no camera'."""
     pi_url = PI_URL.rstrip("/")
+    seen = {}
     while True:
-        bus.emit("link_ros", bool(ros.connected))
-        bus.emit("link_vision", bool(vision.ready))
+        links = {"link_ros": bool(ros.connected), "link_vision": bool(vision.ready)}
         try:
             urllib.request.urlopen(pi_url + "/", timeout=1).read()
-            bus.emit("link_pi", True)
+            links["link_pi"] = True
         except Exception:
-            bus.emit("link_pi", False)
+            links["link_pi"] = False
+        for topic, up in links.items():
+            bus.emit(topic, up)
+            if seen.get(topic) != up:       # changes go in the log/recording: a dead link explains a frozen flight
+                (log.info if up else log.warning)(f"{topic[5:]} link {'up' if up else 'DOWN'}")
+                seen[topic] = up
         time.sleep(LINK_POLL_S)
 
 
