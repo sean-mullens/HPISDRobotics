@@ -14,6 +14,8 @@ are the port's best guess. The Compute Kit Servo Control tab's own comment says
 (0, 1) on this airframe. Check against pi/log.txt, which logs the port and
 backend every servo call reaches.
 """
+import threading
+
 from logsetup import get_logger
 
 log = get_logger("pusher")
@@ -47,7 +49,8 @@ class ContainerPusher:
         self.ctx = ctx
         self.dexi = dexi
         self.ros = ros
-        ctx.set("previous_aux_state", False)
+        self._lock = threading.Lock()
+        ctx.set("previous_aux_state", None)  # command delivery unknown; no position feedback
         ctx.set("container_servo_pin_numbers", list(SERVO_PORTS))
         ctx.set("retract_angle", RETRACT_ANGLE)
         ctx.set("extend_angle", EXTEND_ANGLE)
@@ -59,20 +62,28 @@ class ContainerPusher:
     # -- entry points --------------------------------------------------------
     def set_extended(self, extended):
         """ui_buttons "Servo Extend" (True) / "Servo Retract" (False)."""
-        self._on_change(bool(extended))
+        self._on_change(bool(extended), force=True)
 
     def _on_rc(self, payload):
         state = threshold(payload)
         if state is not None:
             self._on_change(state)
 
-    def _on_change(self, state):
-        """"onChange send message": only act on an actual state change."""
-        if state == self.ctx.get("previous_aux_state"):
-            log.debug(f"set_extended({state}) ignored - already {state}")
-            return
-        self.ctx.set("previous_aux_state", state)
-        self._write_servos(state)
+    def _on_change(self, state, force=False):
+        """Debounce RC only; explicit buttons always retry both servos."""
+        with self._lock:
+            if not force and state == self.ctx.get("previous_aux_state"):
+                return
+            self.ctx.set("previous_aux_state", None)
+            self.ctx.bus.emit("servo_extended", None)
+            try:
+                self._write_servos(state)
+            except Exception as exc:
+                self.ctx.bus.emit("servo_status", f"delivery failed; position unknown: {exc}")
+                raise
+            self.ctx.set("previous_aux_state", state)
+            self.ctx.bus.emit("servo_extended", state)
+            self.ctx.bus.emit("servo_status", "command delivered; physical position unverified")
 
     def _write_servos(self, extended):
         """"convert aux to msg.payload" + "write servo request"."""
@@ -81,7 +92,7 @@ class ContainerPusher:
         log.info(f"{'extend' if extended else 'retract'} -> servo ports {ports} @ {angle} deg")
         for port in ports:
             self.dexi.servo(port, angle)
-        self.ctx.bus.emit("servo_extended", extended)
+
 
     def show_flow_vars(self):
         """"DONT DELETE: initialize flow variables + show all flow variables"."""

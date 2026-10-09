@@ -51,11 +51,13 @@ class LocalHardware:
         self._servos = {}
         self._ring = self._make_ring()
         self._servo_kit = self._make_servo_kit()
-        log.debug(f"LED ring backend: {type(self._ring).__name__ if self._ring else 'NONE (LED commands are no-ops)'}")
+        log.debug(f"LED ring backend: {type(self._ring).__name__ if self._ring else 'NONE (LED commands fail)'}")
 
     # -- gpio --------------------------------------------------------------
     def gpio(self, pin, state):
-        bcm = GPIO_PINS.get(pin, pin)
+        if type(pin) is not int or pin not in GPIO_PINS or type(state) is not bool:
+            raise ValueError("configured GPIO pin and boolean state required")
+        bcm = GPIO_PINS[pin]
         dev = self._gpio.get(bcm)
         if dev is None:
             try:
@@ -66,14 +68,17 @@ class LocalHardware:
             except Exception as exc:
                 log.warning(f"gpio {pin} (BCM {bcm}) <- {state} FAILED to open: "
                             f"{type(exc).__name__}: {exc}\n" + traceback.format_exc())
-                return
+                raise RuntimeError(f"GPIO {pin} unavailable") from exc
         dev.value = 1 if state else 0
         log.info(f"gpio {pin} (BCM {bcm}) <- {state}  (dev.value now {dev.value})")
 
     # -- servo -------------------------------------------------------------
     def servo(self, pin, angle):
         """`pin` is a Compute Kit servo port number (the backup's servoId)."""
-        angle = max(0, min(180, int(angle)))
+        if type(pin) is not int or pin not in SERVO_PINS:
+            raise ValueError("unconfigured servo port")
+        if type(angle) is not int or not 0 <= angle <= 180:
+            raise ValueError("servo angle must be 0..180")
         if self._servo_kit is not None:                     # PCA9685 / ServoKit
             try:
                 self._servo_kit.servo[int(pin)].angle = angle
@@ -82,12 +87,13 @@ class LocalHardware:
             except Exception as exc:
                 log.warning(f"servo port {pin} -> {angle} deg FAILED on ServoKit: "
                             f"{type(exc).__name__}: {exc}")
+                raise  # don't switch physical outputs after a failed PCA9685 write
         dev = self._servos.get(pin)
         if dev is None:
             dev = self._servos[pin] = self._make_servo(pin)
         if dev is None:
             log.warning(f"servo port {pin} -> {angle} deg (NO DRIVER - nothing moved)")
-            return
+            raise RuntimeError(f"servo port {pin} unavailable")
         dev.angle = angle - 90      # gpiozero AngularServo is centred at 0
         log.info(f"servo port {pin} (BCM {SERVO_PINS.get(pin, pin)}) -> {angle} deg "
                  f"via gpiozero")
@@ -122,10 +128,12 @@ class LocalHardware:
 
     # -- led ring --------------------------------------------------------
     def led_color(self, color):
-        rgb = COLORS.get(color, (0, 0, 0))
+        if color not in COLORS:
+            raise ValueError(f"unknown LED color: {color}")
+        rgb = COLORS[color]
         if self._ring is None:
             log.warning(f"led ring -> {color} {rgb} (NO DRIVER - nothing lit)")
-            return
+            raise RuntimeError("LED ring unavailable")
         try:
             self._ring.fill(rgb)
             self._ring.show()
@@ -133,6 +141,7 @@ class LocalHardware:
         except Exception as exc:
             log.warning(f"led ring -> {color} {rgb} FAILED: {type(exc).__name__}: {exc}\n"
                         + traceback.format_exc())
+            raise
 
     def _make_ring(self):
         if os.environ.get("AVR_NO_LED"):

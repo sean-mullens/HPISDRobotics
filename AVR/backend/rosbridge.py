@@ -10,6 +10,7 @@ unreachable so the dashboard still runs.
 URL comes from ROS2_WEBSOCKET_URL (default ws://192.168.4.1:9090), same as the backup.
 """
 import os
+from collections.abc import Mapping
 import threading
 from urllib.parse import urlparse
 
@@ -110,6 +111,8 @@ class RosBridge:
 
     def publish(self, name, message_type, message):
         """Port of the `ros2-publish` nodes (e.g. /fmu/in/vehicle_command)."""
+        if not self.connected:
+            raise RuntimeError("rosbridge disconnected; command not sent")
         with self._lock:
             pub = self._pubs.get(name)
             if pub is None:
@@ -117,26 +120,29 @@ class RosBridge:
                 pub.advertise()
                 self._pubs[name] = pub
         if not self.connected:
-            self._log_offline(name, f"publish {name} <- {message}")
-            return
-        pub.publish(roslibpy.Message(message))
+            raise RuntimeError("rosbridge disconnected; command not sent")
+        # Never queue a flight command to replay after reconnect.
+        protocol = self._client.factory._proto
+        if protocol is None:
+            raise RuntimeError("rosbridge disconnected; command not sent")
+        protocol.send_ros_message(roslibpy.Message({"op": "publish", "topic": name, "msg": message}))
 
     def call_service(self, service_name, service_type, request, callback=None):
-        """Fire a rosbridge service call. No-op + log when disconnected."""
+        """Require a bounded service acknowledgement; never report a no-op as delivered."""
         if not self.connected:
-            self._log_offline(service_name, f"{service_name} <- {request}")
-            return
+            raise RuntimeError("rosbridge disconnected; actuator command not sent")
         svc = roslibpy.Service(self._client, service_name, service_type)
-        svc.call(
-            roslibpy.ServiceRequest(request or {}),
-            callback or (lambda r: None),
-            lambda e: log.warning(f"service {service_name} error: {e}"),
-        )
+        result = svc.call(roslibpy.ServiceRequest(request or {}), timeout=2)
+        if not isinstance(result, Mapping) or result.get("success") is not True:
+            raise RuntimeError(f"actuator service did not confirm success: {result}")
+        if callback:
+            callback(result)
+        return result
 
     def call_dexi(self, payload, callback=None):
         """Accept the {serviceName, serviceType, serviceRequest} dict the DEXI
         `led` / `write-gpio` nodes produced."""
         log.debug(f"call_dexi {payload['serviceName']} <- {payload.get('serviceRequest', {})}  "
              f"(bridge connected: {self.connected})")
-        self.call_service(payload["serviceName"], payload["serviceType"],
+        return self.call_service(payload["serviceName"], payload["serviceType"],
                           payload.get("serviceRequest", {}), callback)

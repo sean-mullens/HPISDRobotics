@@ -92,7 +92,7 @@ class Dexi:
             log.debug(f"routing LED/GPIO/servo -> Pi agent at {self.pi_url}/hw")
         else:
             log.debug("routing LED/GPIO/servo -> rosbridge (AVR_PI_URL not set); "
-                      "if the bridge is down these are silent no-ops")
+                      "service acknowledgement is required")
 
     # -- LED ring (`led` node) --------------------------------------------
     def led_color(self, color):
@@ -151,8 +151,7 @@ class Dexi:
 
 
 def _post(base_url, payload):
-    """Send one hardware command to pi_agent.py. No-op + log on failure so a
-    dropped Pi link never wedges the dashboard."""
+    """Bounded hardware delivery; a failed request must reach the caller."""
     url = base_url + "/hw"
     t0 = time.time()
     try:
@@ -160,9 +159,15 @@ def _post(base_url, payload):
             url, data=json.dumps(payload).encode(),
             headers={"Content-Type": "application/json"})
         resp = urllib.request.urlopen(req, timeout=2)
-        body = resp.read().decode(errors="replace")
+        try:
+            body = resp.read().decode(errors="replace")
+            if resp.status != 200:
+                raise RuntimeError(f"hardware rejected command: HTTP {resp.status}")
+        finally:
+            resp.close()
         log.debug(f"POST {url} {payload} -> HTTP {resp.status} {body!r} "
                   f"({(time.time()-t0)*1000:.0f} ms)")
     except Exception as exc:
         log.warning(f"POST {url} {payload} -> FAILED after {(time.time()-t0)*1000:.0f} ms: "
                     f"{type(exc).__name__}: {exc}")
+        raise RuntimeError(f"hardware command failed: {exc}") from exc
