@@ -7,6 +7,8 @@ static dashboard widget.
 import json
 import math
 
+from config import VISION_FPS
+
 
 def convert_to_timestamp(payload):
     """Port of the "Convert to timestamp" function node."""
@@ -36,7 +38,9 @@ class TelemetryUI:
         self.frame_sink = frame_sink
 
     def start(self):
-        self.ros.subscribe("/cam0/image_raw/compressed", self._on_frame)
+        # rosbridge base64-encodes every JPEG on the Pi; vision only uses VISION_FPS of them.
+        # 2026-10-05 16:26: camera + PX4 stalled together mid-carry - drop the extras on the Pi side
+        self.ros.subscribe("/cam0/image_raw/compressed", self._on_frame, throttle_rate=int(1000 / VISION_FPS))
         self.ros.subscribe("/fmu/out/battery_status", self._on_battery,
                            message_type="px4_msgs/msg/BatteryStatus", throttle_rate=1000)
 
@@ -47,7 +51,7 @@ class TelemetryUI:
             return
         # vision republishes the exact frame its boxes belong to. When it is
         # unavailable this stays a plain live camera feed.
-        if self.frame_sink is None or not self.frame_sink(data):
+        if self.frame_sink is None or not self.frame_sink(data, (payload or {}).get("_sample_time")):
             self.ctx.bus.emit("camera_frame", f"data:image/jpeg;base64,{data}")
 
     def _on_battery(self, payload):

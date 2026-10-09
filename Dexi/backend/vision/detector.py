@@ -146,7 +146,11 @@ class Detector:
         for c, i in zip(corners, ids.flatten()):
             pts = c.reshape(4, 2) / scale
             x, y, w, h = cv2.boundingRect(pts.astype(np.int32))
-            out.append({"id": int(i), "confidence": 1.0, "bbox": [x, y, w, h]})
+            # side + centre from the corners: the bbox grows up to 1.41x when the tag turns,
+            # and the route uses side as a ruler (known printed size -> metres per pixel)
+            side = float(np.mean(np.linalg.norm(pts - np.roll(pts, 1, axis=0), axis=1)))
+            out.append({"id": int(i), "confidence": 1.0, "bbox": [x, y, w, h],
+                        "side": side, "center": pts.mean(axis=0).tolist(), "corners": pts.tolist()})
         return out
 
     # -- Bridge images: count the white bars on the black disc -----------
