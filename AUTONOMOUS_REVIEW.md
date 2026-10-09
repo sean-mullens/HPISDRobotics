@@ -4,35 +4,59 @@
 
 Implementation authorized by the user after this review: fix all findings. Preserve existing edits; do not run physical flight tests. Implementation checklist:
 
-- [ ] Cancellation, serialization, publisher ownership and continuous watchdog (1–5, 10–12).
-- [ ] Timestamped coherent telemetry and attitude-aware vision/map validation (6–9, 16, 18).
-- [ ] AVR safety, feature gates, deployment, UI and hardware reporting (13–15, 17, 19).
-- [ ] Safe-behavior regressions, delayed dynamics/transport scenarios, documentation (20).
+- [x] Cancellation, serialization, publisher ownership and continuous watchdog (1–5, 10–12).
+- [x] Timestamped coherent telemetry and attitude-aware vision/map validation (6–9, 16, 18).
+- [x] AVR safety, feature gates, deployment, UI and hardware reporting (13–15, 17, 19).
+- [ ] Safe-behavior regressions, delayed dynamics/transport scenarios, documentation (20). Offline parts done; **PX4 SITL through the actual transport has not been run** (no ROS 2/PX4/Gazebo/XRCE agent on the review machine).
 
-### Implementation checkpoint — paused at user request
+### Implementation outcome — 2026-10-08
 
-The user requested stopping after the next task to compact context. That task is now complete: finding 15 (ROS overlay persistence). `Dexi/setup.sh` records all sourced setup paths in order, generates `pi/run_rosbridge.sh` with shell-quoted paths, validates the required PX4/camera message imports in a clean root environment, and starts the service through that launcher without relying on a root login shell. Missing overlays/message packages fail startup. Nothing was deployed or executed on the Pi.
+All findings are implemented in the working tree (integrated from the `fix/autonomous-controller`, `fix/autonomous-transport` and `fix/autonomous-avr-hardware` worktrees, plus dashboard/feature-gate work in the main tree). **Still NOT flight-ready**: everything below is offline mocks and a simulated closed loop. `ENABLE_PX4 = False` by default.
 
-Checks for this completed task: `bash -n Dexi/setup.sh` PASS; `python3 Dexi/pi/test_setup.py` PASS. The regression uses temporary fake ROS commands and covers ordered overlays, paths containing spaces/quotes/dollar signs, check-only behavior, normal launch, dependency failure and missing overlay. Real ROS/systemd/Pi validation remains outstanding.
+| # | Fix | Where | Regression |
+|---|---|---|---|
+| 1 | Flight generations: Kill/Land/Stop invalidate pending arm/mode/workers; commands re-check generation under the command lock | `px4_raw_offboard.py` | `test_controller_safety` (cancel tests), review check 1 |
+| 2 | Laptop rosbridge must be the sole publisher on both Offboard inputs and the only bridge client; stock manager is never paused/resumed/killed - operator must stop it | `rosbridge.py`, live diagnostic in `test_dexi.py`, README | `test_rosbridge_safety` |
+| 3 | Watchdog runs inside every publication: telemetry, ownership, resets, tilt, LED delivery, stalled navigation; Stop route lands | `px4_raw_offboard.py` | watchdog tests, review check 2 |
+| 4 | Fresh finite NED pose required; hold refreshed at the actual handoff | controller | missing-pose / prepare-refresh tests, check 3 |
+| 5 | Resets monitored from stream start (climb included) -> land | controller | check 9 |
+| 6 | Source timestamps mapped via measured ROS clock offset; replay/old/future rejected; capture time carried through vision; fixes use capture-time pose | `rosbridge.py`, `telemetry_ui.py`, `vision_pipeline.py`, controller | transport tests, check 6, closed-loop backlog test |
+| 7 | Coherent odometry validation (frames, finite, quaternion norm); per-input freshness; all health flags must be explicitly valid | controller | invalid-pose tests, check 8 |
+| 8 | Calibrated corner rays projected with capture-time roll/pitch/yaw; `camera_info` required | controller | projection test |
+| 9 | Whole-fix rejection (translation, spacing, turn); fixed takeoff-line envelope independent of fixes (widens 0.10 m/m for flow drift) plus tag-line corridor | controller | check 5, closed-loop route |
+| 10 | Landed/airborne from fresh `vehicle_land_detected`; ground-armed route climbs; unknown state refuses | controller | check 4 |
+| 11 | Transit/search deadlines and displacement limits | controller | check 12 |
+| 12 | Land confirmed only by fresh land-mode nav state, then landed + disarmed | controller | check 11 |
+| 13 | AVR flight refused entirely (even with `AVR_ALL=1`); timeout and Land stop workers | `AVR/backend/...` | `test_avr.py`, check 13 |
+| 14 | Feature flags enforced at controller and dashboard (403); emergency actions exempt | both `main.py` | `test_dashboard_safety`, controller disabled test |
+| 15 | rosbridge service sources the whole overlay chain and checks message packages | `setup.sh` | `pi/test_setup.py` |
+| 16 | Odometry is the only pose/reset source | controller | reset-source test, check 7 |
+| 17 | Overflowing SSE streams are closed so EventSource reconnects; replay separate; UI shows expiry | both dashboards | `test_dashboard_safety`, `test_dashboard_ui.js`, check 14 |
+| 18 | Settle timer resets on any freshness gap | controller | settle tests, check 10 |
+| 19 | Pi driver/HTTP failures propagate; AVR servo state unknown until delivered; buttons always resend | `pi/`, `dexi.py`, `container_pusher.py`, LED controllers | `pi/test_hardware_safety.py`, `test_avr.py` |
+| 20 | Review reproductions converted to safe-behavior checks; fake-clock closed-loop route (lag, tilt, drift, delayed telemetry/setpoints, late/noisy/dropped frames, hidden tag, camera backlog); legacy `test_dexi.py` fixtures ported | `autonomous_review_checks.py`, `test_controller_safety.py`, `test_dexi.py` | — |
 
-**All other implementation remains in progress and is NOT flight-ready.** Earlier PASS results below describe the pre-fix review baseline, not the current changed controller. Do not present them as validation of these changes. Preserve the user's pre-existing dirty worktree (including deleted legacy stability/flight-owner files).
+#### Re-verification after integration — 2026-10-08
 
-Work already drafted, not fully regressed:
+The three `fix/*` branches each hold one checkpoint commit (`8024c8c`, the pre-fix working tree) plus uncommitted fixes in their worktrees. All of that work is in the main working tree; the only differences are the deliberate follow-ups above. Re-reading the integrated code turned up defects that only appear once the branches are combined, or against the PX4 publication contract:
 
-- `Dexi/backend/flows/px4_raw_offboard.py`: generation-based worker/command cancellation; continuous stream watchdog; preflight freshness/health checks; odometry-only pose/reset authority; capture-time sample validation; explicit landed/landing evidence; grounded Arm→Fly climb; bounded route/search; fixed-origin corridor; rejected-map-fix guards; settle dropout reset; calibrated corner projection using roll/pitch/yaw; camera-info requirement. The suffix from `stop_route` onward was reconstructed during editing: compare behavior carefully against the user's original intent and remaining tests.
-- `Dexi/backend/rosbridge.py`: remote clock/sample-time conversion, flight-topic publisher ownership and single-client checks, disconnect invalidation, direct connected-protocol publishing intended to prevent reconnect replay. These assumptions need mocked regressions and actual ROS transport validation.
-- `Dexi/backend/flows/telemetry_ui.py`, `vision_pipeline.py`, `vision/detector.py`: propagate capture timestamp and tag corners through image processing. Update mocks/callers for the changed frame-sink signature.
+| Defect | Fix | Regression |
+|---|---|---|
+| roslibpy runs subscription callbacks on its reactor thread. Controller callbacks take the command lock that Kill/Land/the stream hold while `publish()` waits on that reactor, so a telemetry message arriving during Kill made Kill time out **unsent** (reproduced 20/20 with a real reactor) and stalled the 20 Hz stream | Both `rosbridge.py` files run each subscription's callback on its own thread (`off_reactor`); receive stamps are still taken on the reactor | `test_rosbridge_safety` (real reactor, through `subscribe`) |
+| AVR: a scanner or RC callback driving an LED/servo through rosbridge made a blocking service call on the reactor thread. Twisted's `blockingCallFromThread` then waits forever, hanging all ROS I/O including Land | Same `off_reactor` dispatch | `test_avr.py` (real reactor) |
+| `_checkpoint` held the command lock across the Pi LED HTTP post (2 s timeout, plus waiting on the blink thread's post), blocking Kill and the stream | LED delivered outside the lock; cancellation rechecked before advancing | closed-loop route |
+| `vehicle_land_detected` is published at 1 Hz and status/control mode/failsafe flags at 2 Hz (PX4 source), but all expired after 1.0 s: random "landed state stale" refusals, and a single lost packet landed a healthy flight | `STATUS_STALE_S = 1.5` for those topics; pose stays 1.0 s | `test_status_topics_tolerate_px4_rates` |
+| A failed stream publish stopped the stream but sent no Land | Lands; if Land is unsendable too, stops and says so | `test_failed_stream_publish_lands` |
+| A nudge while armed on the pad switched PX4 to Offboard before refusing | Airborne check before any mode request | `test_ground_armed_nudge_never_requests_offboard` |
+| `setup.sh` aborted on a failed `px4_msgs` check before restarting the new Pi agent and removing the old `dexi-flight` owner | rosbridge is left uninstalled (fails closed); the rest of setup finishes | `pi/test_setup.py` |
 
-Next work, in order:
+**Field blocker (not a code defect):** the 2026-10-03 live diagnostic received no `vehicle_status` or `vehicle_land_detected` messages over rosbridge. The fixed controller requires both, so on that configuration it refuses to arm and can never confirm a landing. That is the intended fail-closed behavior. Fix it on the Pi (check that `px4_msgs` matches the firmware), then rerun the live diagnostic.
 
-1. Finish/review cancellation and shared-state races before expanding: atomic `move` target updates vs cancellation; mode/landed sample stamps must not refresh on malformed payloads; already-armed `arm()` must still require fresh telemetry; cached takeover checks must require fresh mode; prevent pose/reset callbacks racing target publication. Review generation handoff and old workers throughout.
-2. Separate ROS clock freshness from ownership-monitor health so an ownership fault does not unnecessarily erase all telemetry. Make both offline publish checks raise instead of returning success. Harden malformed source timestamps. Verify rosapi service/type/node assumptions and no-replay behavior. Stock manager pause does not stop heartbeat: require it absent, never silently resume it or kill a live process. Document exclusive `/client_count` policy.
-3. Verify capture-time attitude interpolation across wrap/reset, corner calibration/mounting conventions and map acceptance. `_emit_fix` currently logs live pose alongside capture timestamp; make this coherent. Test calibration and full-frame resize end to end. Review climb/ground state and tuning input validity.
-4. Implement remaining AVR flight timeout/Land cancellation/supervision gates (13), DEXI/AVR action feature gates (14), both dashboards' SSE overflow/replay and stale-state display (17), Pi driver failure propagation and AVR servo retry/unknown-state behavior (19). Finding 15 is done locally as above.
-5. Convert `autonomous_review_checks.py` from bug-expecting reproductions into safe-behavior regressions. Existing `test_dexi.py` fixtures assume local-position-driven pose, missing-pose arming and old pause-manager behavior; update fixtures/assertions without weakening safety. Add delayed/noisy dynamics and actual-transport SITL scenarios (20). Run full offline suites, compile/syntax checks and review diffs. SITL/hardware availability is not established; clearly record what cannot be run.
-6. Update README/STABILITY_PLAN and this checklist with verified outcomes, deployment prerequisites, calibration requirements and remaining hardware acceptance gates. No physical flight, deployment, parameter changes or flight commands have been performed.
+Checks run 2026-10-08 after re-verification, all PASS: `Dexi/.venv/bin/python` on `Dexi/backend/test_dexi.py --offline`, `Dexi/backend/test_controller_safety.py` (35), `Dexi/backend/test_rosbridge_safety.py` (11), `Dexi/pi/test_hardware_safety.py` (5), `Dexi/pi/test_setup.py`, `test_dashboard_safety.py` (5), `AVR/backend/test_avr.py`, `autonomous_review_checks.py` (14), `Dexi/backend/flight_check.py --selftest`; `node test_dashboard_ui.js`; `py_compile` on all changed Python; `bash -n` on DEXI/AVR scripts. The closed-loop route passed across 20 noise seeds.
 
-Do not resume automatically after this checkpoint; wait for the user's continuation.
+**Test files consolidated, 2026-10-08:** one per system. Test names in the tables above now live in: `Dexi/backend/test_dexi.py` (controller, closed-loop route, transport, dashboard gate/stream; formerly `test_controller_safety.py`, `test_rosbridge_safety.py`, `test_dashboard_safety.py` and the DEXI half of `autonomous_review_checks.py`, whose 14 checks duplicated controller tests), `Dexi/pi/test_pi.py` (formerly `test_hardware_safety.py`, `test_setup.py`, `test_flight_transport.py`; native check via `--native`), `AVR/backend/test_avr.py` and `AVR/pi/test_pi.py`. `test_dashboard_ui.js` (dashboard stale-state display) and `Dexi/tests/SITL_ACCEPTANCE.md` were deleted and not replaced; the dashboard pages are still syntax-checked by `test_dexi.py`.
+
+Not run and still required before any flight (see the test gates in `Dexi/STABILITY_PLAN.md`): PX4 SITL through the real rosbridge/XRCE transport (cancellation, stale data, publisher loss, RC takeover, Offboard-loss failsafe action/timeout), `pi/test_flight_transport.py` on the Pi, real ROS/systemd validation of the generated rosbridge launcher, camera calibration/mounting verification, props-off check, restrained flight. No flight commands, deployments or PX4 parameter changes were made. The unexplained armed-after-Kill event at 17:24:43 still needs the `.ulg`, RC inputs and video.
 
 Review the current working tree, including uncommitted changes, without changing flight code or contacting/commanding aircraft. Primary focus: DEXI autonomous route and hover, laptop-to-PX4 transport, perception, dashboard, Pi runtime and deployment. Also inspect AVR flight paths and shared patterns. Assume one aircraft and operator per backend; browser requests and worker threads can overlap.
 
@@ -202,6 +226,8 @@ The current implementation is not ready for unattended flight. Fix cancellation,
 - In that same recording, lines 66 and 76 report disarmed after Kill and then armed again at 17:24:43.074 without a further logged Arm request. Finding 1 demonstrates a possible software rearm path but does **not** establish the cause of this event; RC input, message order, another controller and the installed firmware require examination.
 
 ## Completed checks and coverage
+
+Pre-fix review baseline. Current results are in *Implementation outcome* above.
 
 - `Dexi/.venv/bin/python Dexi/backend/test_dexi.py --offline`: PASS.
 - `Dexi/.venv/bin/python AVR/backend/test_avr.py`: PASS.
