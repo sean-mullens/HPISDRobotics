@@ -8,7 +8,15 @@ AVR docs (Jetson VMC, PCC, MQTT on :18330) describe different hardware and do
 **not** apply to the software here; they still cover the airframe.
 
 Ports all 21 tabs of the backup. Five were enabled; the rest render their
-widgets but only `.start()` with `AVR_ALL=1`.
+widgets but only `.start()` and accept button presses with `AVR_ALL=1`.
+
+**AVR flight is disabled, even with `AVR_ALL=1`.** The legacy controller has no
+fresh-pose, mode or publisher-ownership supervision, so Arm, Takeoff, Offboard,
+nudges, heartbeat and the checkpoint route all refuse. Only Land and Stop route
+work: they stop the heartbeat/setpoint workers and send Land (acceptance and
+touchdown are unconfirmed). Fly with DEXI's supervised controller instead.
+Servo and LED buttons now report delivery failures, and Extend/Retract always
+resend, so a lost command can be retried; position is never confirmed.
 
 ## Run it
 
@@ -105,6 +113,7 @@ AVR/
     ├── nuke-nodered.sh     disables every way the image autostarts Node-RED
     ├── pi.sh               manual/foreground run + rosbridge (stop the service first)
     ├── pi_agent.py         HTTP agent on :8088 — led / gpio / servo from the laptop
+    ├── test_pi.py          driver/HTTP failure checks, mocks only: python3 pi/test_pi.py
     ├── hardware.py         gpiozero + ServoKit + neopixel/rpi_ws281x; calibration on top
     └── logsetup.py         shared logger -> stderr + pi/log.txt (see Logging)
 ```
