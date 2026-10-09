@@ -31,8 +31,7 @@ sys.path.insert(0, str(HERE.parent))
 
 import dexi as dexi_mod
 import roslibpy
-from config import (ENABLE_PX4, ENABLE_VISION, PI_URL, ROSBRIDGE_URL, FLIGHT_PORT,
-                    PI_ADDRESS, PI_SSH)
+from config import ENABLE_PX4, ENABLE_VISION, PI_URL, ROSBRIDGE_URL, PI_SSH
 from context import Bus, FlowContext
 from dexi import DEFAULT_PI_URL, Dexi, vehicle_command
 from flows.april_tag_scanner import AprilTagScanner, apriltag_detections
@@ -57,6 +56,9 @@ class FakeDexi:
 
     def disarm(self):
         self.calls.append(("disarm",))
+
+    def calibrate_level(self):
+        self.calls.append(("calibrate_level",))
 
     def land(self):
         self.calls.append(("land",))
@@ -117,11 +119,9 @@ PX4_INPUTS = (
     "/fmu/in/trajectory_setpoint",
 )
 REQUIRED_LIVE_TOPICS = {
-    "/fmu/out/vehicle_land_detected",
     "/fmu/out/failsafe_flags",
     "/fmu/out/vehicle_control_mode",
     "/fmu/out/vehicle_odometry",
-    "/cam0/camera_info",
     "/cam0/image_raw/compressed",
 }
 EVENT_TOPICS = {"/fmu/out/vehicle_command_ack"}
@@ -270,8 +270,10 @@ def live_diagnostics():
             ready = False
         else:
             _line("READY", "PX4 local position is finite and valid")
-        if not status:
-            _line("BLOCK", "no vehicle status; navigation and land-mode acceptance cannot be confirmed")
+        if not status and control_mode:
+            _line("PASS", "using vehicle_control_mode for armed and Offboard confirmation")
+        elif not status and not control_mode:
+            _line("BLOCK", "no vehicle status or vehicle_control_mode")
             ready = False
         if not camera or not camera.get("data"):
             _line("BLOCK", "no camera frame; autonomous tag navigation cannot run")
@@ -281,35 +283,13 @@ def live_diagnostics():
             subscribers = _rosapi_peers(ros, "subscribers", topic)
             publishers = _rosapi_peers(ros, "publishers", topic)
             print(f"peers {topic}: subscribers={subscribers} publishers={publishers}")
-            competitors = [node for node in publishers if node != "/dexi_stability_owner"]
+            competitors = [node for node in publishers
+                           if node != "/dexi/px4_offboard_manager"]
             if topic != "/fmu/in/vehicle_command" and competitors:
                 _line("BLOCK", f"competing Offboard publishers on {topic}: {competitors}")
                 ready = False
             elif topic != "/fmu/in/vehicle_command" and publishers:
-                _line("PASS", "native Pi stability owner found")
-
-        try:
-            with urllib.request.urlopen(f"http://{PI_ADDRESS}:{FLIGHT_PORT}/status", timeout=2) as response:
-                owner = json.load(response)
-            print('flight_owner=' + json.dumps(owner))
-            owner_fields = {'boot', 'ticket', 'state', 'reason', 'blockers', 'target', 'completed',
-                            'tag_error', 'attitude', 'armed', 'position', 'height', 'speed',
-                            'first_distance'}
-            missing = sorted(owner_fields-set(owner))
-            if missing:
-                _line('BLOCK', f'onboard owner status missing fields: {missing}')
-                ready = False
-            blockers = owner.get('blockers')
-            if not isinstance(blockers, list):
-                blockers = ['owner did not report a blocker list']
-            for reason in blockers:
-                _line('BLOCK', reason)
-                ready = False
-            if not missing and not blockers:
-                _line('PASS', 'onboard stability owner reports ready')
-        except Exception as exc:
-            _line('BLOCK', f'onboard flight owner unavailable: {exc}')
-            ready = False
+                _line("PASS", "stock DEXI manager found; dashboard pauses it while flying")
 
         try:
             nodes = sorted(ros.get_nodes())
@@ -368,13 +348,16 @@ assert not _in_page - _in_code, f"dashboard buttons with no handler: {sorted(_in
 assert not _in_code - _in_page, f"handlers with no dashboard button: {sorted(_in_code - _in_page)}"
 assert _dash.app.test_client().get("/debug").status_code == 200
 
-from flows.stability_control import StabilityControl  # noqa: E402
-
-assert sum(isinstance(tab, StabilityControl) for tab in _tabs) == 1
+assert sum(isinstance(tab, PX4RawOffboard) for tab in _tabs) == 1
+_flight = next(tab for tab in _tabs if isinstance(tab, PX4RawOffboard))
+_scanner = next(tab for tab in _tabs if isinstance(tab, AprilTagScanner))
+assert _scanner.tag_sink == _flight.on_tags
 assert not {'ro_hb', 'ro_loop', 'atl_arm', 'atl_takeoff', 'atl_land'} & _in_code
 assert {'ro_arm', 'ro_disarm', 'ro_offboard', 'ro_takeoff', 'ro_land', 'ro_move',
         'ro_run_route', 'ro_stop_route', 'route_climb', 'route_tune'} <= _in_code
 assert all('request feed' not in page.lower() for page in _pages)
+assert all('>Hover test</button>' in page and 'center over AprilTag 0' in page
+           for page in _pages)
 
 # Browser JavaScript must at least parse. The DOM behavior gets its focused
 # geometry check below; this catches a missing brace that would disable every button.
@@ -385,114 +368,15 @@ if shutil.which("node"):
                                capture_output=True, text=True)
         assert check.returncode == 0, check.stderr
 
-# The deploy scripts must install, launch and update the same onboard owner.
+# Deployment must remove the abandoned second owner and keep one controller.
 _setup = (HERE.parent / "setup.sh").read_text()
 _update = (HERE.parent / "update.sh").read_text()
-_run_flight = (HERE.parent / "pi" / "run_flight.sh").read_text()
-assert "dexi-flight.service" in _setup and "pi/run_flight.sh" in _setup
-assert "dexi-flight.service" in _update and "pi/*.py pi/*.sh" in _update
-assert "flight_owner.py" in _run_flight and "setup.bash" in _run_flight
-
-# Laptop -> owner protocol: ticketed start, session lease, commands, confirmed
-# checkpoint progress, reboot invalidation and disarm without a live lease.
-class _OwnerAPI:
-    def __init__(self):
-        self.calls = []
-        self.fail = False
-        self.status = dict(boot="boot-a", ticket="ticket-a", state="idle", reason="",
-                           blockers=[], target=0, completed=[], velocity=[0.0, 0.0],
-                           tag_error=None, attitude=[0.0, 0.0, 0.0], armed=False,
-                           position=[0.0, 0.0, 0.0], height=1.0, speed=0.2,
-                           first_distance=1.5)
-
-    def __call__(self, action=None, **fields):
-        self.calls.append((action, fields))
-        if self.fail:
-            raise ValueError("owner rejected command")
-        if action in ("arm", "takeoff", "route"):
-            return {"session": "session-a"}
-        return {} if action else dict(self.status)
-
-
-class _OwnerFlash:
-    def __init__(self):
-        self.seen = []
-
-    def set_external(self, source, color):
-        self.seen.append((source, color))
-
-
-_api, _route, _flash = _OwnerAPI(), RouteProgress(), _OwnerFlash()
-_control = StabilityControl(ctx(), _route, _flash)
-import flows.stability_control as stability_control_mod  # noqa: E402
-_enabled = stability_control_mod.ENABLE_PX4
-stability_control_mod.ENABLE_PX4 = True
-try:
-    # Real request serializer: every mutating request carries auth, boot,
-    # ticket, session and a fresh replay identifier.
-    class _HTTPResponse:
-        def __enter__(self): return self
-        def __exit__(self, *_): pass
-        def read(self): return b'{"ok": true}'
-
-    _wire = []
-    _urlopen = stability_control_mod.urllib.request.urlopen
-    _token = stability_control_mod.FLIGHT_TOKEN
-    stability_control_mod.FLIGHT_TOKEN = "test-token"
-    stability_control_mod.urllib.request.urlopen = lambda request, timeout: (
-        _wire.append((request, timeout)) or _HTTPResponse())
-    _control.boot, _control.ticket, _control.session = "b", "t", "s"
-    assert _control.request("move", direction="forward") == {"ok": True}
-    _request, _timeout = _wire[-1]
-    _body = json.loads(_request.data)
-    assert _request.get_header("Authorization") == "Bearer test-token" and _timeout == 0.4
-    assert (_body["boot"], _body["ticket"], _body["session"]) == ("b", "t", "s")
-    assert _body["direction"] == "forward" and len(_body["request_id"]) == 32
-    stability_control_mod.urllib.request.urlopen = _urlopen
-    stability_control_mod.FLIGHT_TOKEN = _token
-    _control.boot = _control.ticket = _control.session = None
-
-    _control.request = _api
-    assert _api.calls == []  # constructor never touches the network
-    assert _control.run_route()
-    assert [call[0] for call in _api.calls[-2:]] == [None, "route"]
-    assert _control.session == "session-a" and _control.sequence == 0
-    _control.poll_once()
-    assert _api.calls[-2] == ("lease", {"sequence": 1})
-    assert _control.sequence == 1
-    _api.status.update(state="hold", completed=[0], tag_error=[0.02, -0.01],
-                       position=[1.0, 2.0, -1.0], armed=True)
-    _control.poll_once()
-    assert _route.next_id == 1 and _flash.seen[-1] == ("routeState", "yellow")
-    assert _control.ctx.bus.last["stability_error"] == "+0.02, -0.01 m"
-    assert _control.ctx.bus.last["ro_z"] == -1.0
-    assert _control.move("left") is not False
-    assert _api.calls[-1] == ("move", {"direction": "left"})
-    assert _control.stop_route() is not False and _api.calls[-1][0] == "stop"
-    assert _control.offboard_mode() is not False and _api.calls[-1][0] == "prepare"
-    assert _control.arm() is not False and _api.calls[-1][0] == "arm"
-    assert _control.takeoff() is not False and _api.calls[-1][0] == "takeoff"
-    assert _control.land() is not False and _api.calls[-1][0] == "land"
-    assert _control.kill() is not False and _api.calls[-1][0] == "kill"
-    assert _control.set_climb(1.2) is not False
-    assert _api.calls[-1] == ("tune", {"key": "height", "value": 1.2})
-    assert _control.set_tuning({"key": "route_speed", "value": 0.25}) is not False
-    assert _api.calls[-1] == ("tune", {"key": "route_speed", "value": 0.25})
-    _control.session = None
-    assert _control.disarm() is not False
-    assert _api.calls[-1][0] == "disarm"
-    _control.session = "old-session"
-    _api.status["boot"] = "boot-b"
-    _control.poll_once()
-    assert _control.session is None and _control.boot == "boot-b"
-    _api.fail = True
-    assert _control.move("right") is False
-    assert _control.ctx.bus.last["ro_command"] == "owner rejected command"
-finally:
-    stability_control_mod.urllib.request.urlopen = _urlopen
-    stability_control_mod.FLIGHT_TOKEN = _token
-    stability_control_mod.ENABLE_PX4 = _enabled
-print("PASS: dashboard wiring, owner protocol, controls and deployment contracts")
+assert "disable --now dexi-flight.service" in _setup
+assert "dexi-flight.service" in _update and "rsync -az pi/*.py " in _update
+assert not (HERE / "flows" / "stability_control.py").exists()
+assert not (HERE.parent / "pi" / "flight_owner.py").exists()
+assert "FLIGHT_TOKEN" not in (HERE.parent / "config.py").read_text()
+print("PASS: dashboard wiring, single flight controller and deployment contracts")
 
 # -- dexi request builders --------------------------------------------------
 _kill_ros = FakeRos()
@@ -678,12 +562,12 @@ off._on_local_pos({"x": 10.0, "y": 5.0, "z": 0.0, "heading": 0.0})
 off._on_status({"nav_state": 14, "arming_state": 2})
 off._control_running = True
 off.move("forward")
-assert round(off.ctx.get("setpoint_x"), 3) == 11.0
+assert round(off.ctx.get("setpoint_x"), 3) == 10.1
 assert round(off.ctx.get("setpoint_y"), 3) == 5.0
 off.move("up")
 off.ctx.set("current_z", 0.0)
 off.move("up")
-assert off.ctx.get("setpoint_z") == -1.0
+assert off.ctx.get("setpoint_z") == -0.05
 off.stop()
 
 # PX4 installations that expose only vehicle_control_mode still provide the
@@ -750,6 +634,11 @@ import math  # noqa: E402
 from flows.game_config import TAG_SPACING_M  # noqa: E402
 from flows.px4_raw_offboard import RouteMap, body_to_ned, tag_offset_body  # noqa: E402
 
+_mounted_rot = offboard_mod.CAM_ROT_DEG
+offboard_mod.CAM_ROT_DEG = 180                           # as mounted: top of frame = behind
+fwd, right = tag_offset_body(320, 0, 640, 480, 1.0)
+assert fwd < 0 and abs(right) < 1e-9, (fwd, right)
+offboard_mod.CAM_ROT_DEG = 0                             # the checks and sims below model image-up = nose
 fwd, right = tag_offset_body(320, 0, 640, 480, 1.0)      # top-centre of frame = ahead
 assert fwd > 0 and abs(right) < 1e-9, (fwd, right)
 fwd, right = tag_offset_body(640, 240, 640, 480, 1.0)    # right edge = right, half-HFOV out
@@ -767,6 +656,268 @@ assert route_map.has_fix(1) and not route_map.has_fix(2)
 route_map.fix(2, 0.0, 5.0)                               # nonsense 90 deg turn -> axis kept
 assert abs(route_map.axis[1]) < 0.1, route_map.axis
 
+# Hover test is one press: arm/offboard, climb by the selected height, then
+# center on HOVER_TAG_ID (0) and only report settled after a full SETTLE_S of stillness.
+# Runs only against mocks.
+def hover_sim(fault=None, seconds=3.0):
+    d = FakeDexi()
+    off = PX4RawOffboard(ctx(), d, FakeRos())
+    off.arm = lambda: True
+    off.offboard_mode = lambda: True
+    off.climb_m = 0.4
+    off._arm_z = 0.0                                          # armed on the ground by Hover test itself
+    off.ctx.set("current_armed", True)
+    off.ctx.set("current_flight_mode", offboard_mod.OFFBOARD_NAV_STATE)
+    off._on_failsafe_flags({"local_position_invalid": False, "local_altitude_invalid": False})
+    q, resets = [1.0, 0.0, 0.0, 0.0], 0
+    assert off.takeoff() is False                             # no telemetry yet: refuse, don't arm
+    off._on_odometry({"position": [1.0, 2.0, 0.0], "velocity": [0.0, 0.0, 0.0], "q": q})
+    assert off.takeoff() is True
+    started = time.time()
+    while time.time() < started + seconds and ("land",) not in d.calls:
+        settled = off.ctx.bus.last.get("route_state") == "hover settled"
+        if fault and settled and fault["at"] is None:
+            fault["at"] = time.time()
+        if fault and fault["at"] is not None:
+            q = fault.get("q", q)
+            resets = fault.get("reset", resets)
+            if "mode" in fault:
+                off.ctx.set("current_flight_mode", fault["mode"])
+        elif settled:
+            break
+        off._on_odometry({"position": [1.0, 2.0, off.ctx.get("setpoint_z")], "velocity": [0.0, 0.0, 0.0],
+                          "angular_velocity": [0.0, 0.0, 0.0], "q": q, "reset_counter": resets})
+        off.on_tags({"detections": [{"id": offboard_mod.HOVER_TAG_ID,
+                                      "bbox": [300, 220, 40, 40]}], "w": 640, "h": 480})
+        time.sleep(0.01)
+    return off, d
+
+
+old_tick = offboard_mod.TICK_S
+offboard_mod.TICK_S = 0.01
+off, d = hover_sim()
+assert off.ctx.get("setpoint_z") == -0.4
+assert off.ctx.bus.last.get("route_state") == "hover settled", off.ctx.bus.last.get("route_state")
+off.land()
+# hover-time slider: lands on its own that long after settling (well before stale position would)
+offboard_mod.HOVER_TIME_S = 0.1
+off, d = hover_sim()
+off._hover_thread.join(0.5)
+assert ("land",) in d.calls and not off._hover_thread.is_alive()
+offboard_mod.HOVER_TIME_S = 10.0
+tilt = math.radians(30)
+for fault, why in (({"q": [math.cos(tilt / 2), math.sin(tilt / 2), 0.0, 0.0]}, "tilt"),
+                   ({"reset": 1}, "estimator reset")):
+    fault["at"] = None
+    off, d = hover_sim(fault)
+    assert ("land",) in d.calls, why
+off, d = hover_sim({"at": None, "mode": 2}, seconds=2.0)  # pilot flips to position mode
+assert ("land",) not in d.calls and off._hover_running is False
+assert off.ctx.bus.last["ro_command"] == "pilot took control - autonomy stopped"
+# Pilot took off in Position mode (armed by RC, so no _arm_z) and pressed Hover test
+# at 0.7 m: hold that height and center from there - never climb another climb_m.
+d = FakeDexi()
+off = PX4RawOffboard(ctx(), d, FakeRos())
+off.arm = lambda: True
+off.offboard_mode = lambda: True
+off.ctx.set("current_armed", True)
+off.ctx.set("current_flight_mode", offboard_mod.OFFBOARD_NAV_STATE)
+off._on_failsafe_flags({"local_position_invalid": False, "local_altitude_invalid": False})
+off._on_odometry({"position": [0.0, 0.0, -0.7], "velocity": [0.0, 0.0, 0.0], "q": [1.0, 0.0, 0.0, 0.0]})
+assert off.takeoff() is True
+time.sleep(0.1)
+assert abs(off.ctx.get("setpoint_z") - (-0.7)) < 1e-9, off.ctx.get("setpoint_z")
+off.set_climb(off.climb_m + 0.05)                            # Up nudge still works relative to that
+assert abs(off.ctx.get("setpoint_z") - (-0.75)) < 1e-9, off.ctx.get("setpoint_z")
+off.land()
+# PX4 auto-disarms ~10 s after Arm with no takeoff (seen on hardware
+# 2026-10-03 13:38): the climb must stop at once, not wait it out and send Land.
+d = FakeDexi()
+off = PX4RawOffboard(ctx(), d, FakeRos())
+off.arm = lambda: True
+off.offboard_mode = lambda: True
+off._arm_z = 0.0                                             # Hover test armed it on the ground
+off.ctx.set("current_armed", True)
+off.ctx.set("current_flight_mode", offboard_mod.OFFBOARD_NAV_STATE)
+off._on_odometry({"position": [0.0, 0.0, 0.0], "velocity": [0.0, 0.0, 0.0], "q": [1.0, 0.0, 0.0, 0.0]})
+assert off.takeoff() is True
+time.sleep(0.05)
+off.ctx.set("current_armed", False)
+off._hover_thread.join(1.0)
+assert not off._hover_thread.is_alive() and ("land",) not in d.calls
+assert "PX4 disarmed" in off.ctx.bus.last["ro_command"]
+offboard_mod.TICK_S = old_tick
+
+# Settle gate: drift seen by the camera or by PX4, heading, rates, or a
+# dropout each reset the 1 s timer. Duplicate / reordered / NaN fixes are refused.
+from flows.px4_raw_offboard import Settle  # noqa: E402
+gate = Settle(0.0)
+still = dict(velocity=(0.0, 0.0), rates=(0.0, 0.0, 0.0), roll=0.0, pitch=0.0, yaw=0.0)
+for i in range(30):
+    assert gate.observe((0.02, 0.0), i * 0.05)
+    done = gate.check(i * 0.05, **still)
+assert done and gate.why == "settled"
+assert not gate.observe((0.0, 0.0), 1.0)                  # duplicate stamp
+assert not gate.observe((0.0, 0.0), 0.5)                  # out of order
+assert not gate.observe((float("nan"), 0.0), 2.0)
+for bad in (dict(velocity=(0.2, 0.0)), dict(yaw=math.radians(10)),
+            dict(rates=(0.0, 0.0, math.radians(20))), dict(roll=math.radians(25))):
+    gate = Settle(0.0)
+    for i in range(30):
+        gate.observe((0.02, 0.0), i * 0.05)
+        assert not gate.check(i * 0.05, **dict(still, **bad)), bad
+gate = Settle(0.0)
+for i in range(30):                                        # tag sliding 0.12 m/s under the camera
+    gate.observe((0.08 - 0.006 * i, 0.0), i * 0.05)
+    assert not gate.check(i * 0.05, **still)
+gate = Settle(0.0)
+gate.observe((0.12, 0.0), 0.0)
+gate.observe((0.12, 0.0), 0.05)
+gate.observe((0.12, 0.0), 0.10)
+gate.check(0.10, **still)
+assert gate.why.startswith("centering")                    # 12 cm: above CENTER_IN_M
+assert not gate.check(5.0, **still) and gate.why == "tag not fresh"
+
+# Disarm from the dashboard only once back near the arming height.
+off = PX4RawOffboard(ctx(), FakeDexi(), FakeRos())
+off.ctx.set("current_armed", True)
+off._arm_z = 0.0
+off.ctx.set("current_z", -0.8)
+assert off.disarm() is False and ("disarm",) not in off.dexi.calls
+off.ctx.set("current_z", -0.05)
+assert off.disarm() is not False
+
+
+# Overlay arrows use the inverse camera transform: a tag seen in some pixel
+# direction maps to NED and back to that same pixel direction, at every
+# camera rotation, mirror and heading - so the yellow arrow points at the tag.
+from flows.px4_raw_offboard import ned_to_image  # noqa: E402
+_cam = (offboard_mod.CAM_ROT_DEG, offboard_mod.CAM_MIRROR)
+for rot in (0, 90, 180, 270):
+    for mirror in (False, True):
+        offboard_mod.CAM_ROT_DEG, offboard_mod.CAM_MIRROR = rot, mirror
+        for yaw in (0.0, 1.0, -2.5):
+            for u, v in ((500, 240), (320, 60), (100, 400)):
+                n, e = body_to_ned(*tag_offset_body(u, v, 640, 480, 1.0), yaw)
+                dx, dy = ned_to_image(n, e, yaw)
+                k = math.hypot(u - 320, v - 240) / math.hypot(dx, dy)
+                assert abs(dx * k - (u - 320)) < 1e-6 and abs(dy * k - (v - 240)) < 1e-6
+offboard_mod.CAM_ROT_DEG, offboard_mod.CAM_MIRROR = _cam
+off = PX4RawOffboard(ctx(), FakeDexi(), FakeRos())
+off._control_running = True
+off.ctx.set("setpoint_x", 1.0)                             # pulled 1 m north, nose north
+off._on_local_pos({"x": 0.0, "y": 0.0, "z": -1.0, "heading": 0.0, "vx": 0.0, "vy": 0.4})
+_arrows = off.ctx.bus.last["flight_arrows"]
+assert _arrows["cmd"] == [0.0, -1.0] or offboard_mod.CAM_ROT_DEG or offboard_mod.CAM_MIRROR, _arrows
+assert _arrows["vel"] is not None and abs(math.hypot(*_arrows["vel"]) - 0.8) < 1e-3
+off._control_running = False
+
+
+# Tag offsets scale by camera height. Absolute PX4 z wandered 1.6-2.9 m on the
+# floor (2026-10-05 log), so: rangefinder first, else height above the stream start,
+# and odometry (no rangefinder field) must not wipe local_position's dist_bottom.
+off = PX4RawOffboard(ctx(), FakeDexi(), FakeRos())
+off._on_odometry({"position": [0.0, 0.0, -2.5], "q": [1.0, 0.0, 0.0, 0.0]})     # drifted z, sitting on the floor
+assert off._altitude_src() == (2.5, "z-abs")
+off.start_heartbeat()
+off.stop()
+off._on_odometry({"position": [0.0, 0.0, -3.5], "q": [1.0, 0.0, 0.0, 0.0]})     # lifted 1 m
+assert off._altitude_src() == (1.0, "z-start"), off._altitude_src()
+off._on_local_pos({"x": 0.0, "y": 0.0, "z": -3.5, "dist_bottom": 0.9, "dist_bottom_valid": True})
+off._on_odometry({"position": [0.0, 0.0, -3.5], "q": [1.0, 0.0, 0.0, 0.0]})
+assert off._altitude_src() == (0.9, "dist_bottom"), off._altitude_src()
+off._on_distance({"current_distance": 0.95, "min_distance": 0.08, "max_distance": 8.0})
+assert off._altitude_src() == (0.95, "range")
+assert off.ctx.bus.last["flight_tick"]["alt_src"] == "dist_bottom"      # the tick reports the source live
+off._range = (0.95, time.monotonic() - 5)                                # rangefinder went quiet
+assert off._altitude_src()[1] == "dist_bottom"
+
+# The tag is its own ruler: with corners (side px) the offset comes from TAG_SIZE_M,
+# not PX4 height - z here claims 5 m, the tag says ~1 m, the tag wins.
+off = PX4RawOffboard(ctx(), FakeDexi(), FakeRos())
+off._on_odometry({"position": [0.0, 0.0, -5.0], "q": [1.0, 0.0, 0.0, 0.0]})
+_focal = 320 / math.tan(math.radians(offboard_mod.CAM_HFOV_DEG) / 2)
+_side = _focal * offboard_mod.TAG_SIZE_M / 1.0                          # what a tag looks like from 1.0 m
+off.on_tags({"detections": [{"id": 0, "bbox": [0, 0, 1, 1], "side": _side, "center": [320 + _side, 240]}],
+             "w": 640, "h": 480})
+_fix = off._last_fix
+assert abs(math.hypot(_fix["fwd"], _fix["right"]) - offboard_mod.TAG_SIZE_M) < 1e-6, _fix   # one tag-width away
+assert off._altitude_src()[1] == "tag" and abs(off._altitude() - 1.0) < 1e-6
+
+# Hover steers off the tag from the first fresh sighting - during the climb too
+# (10-05: PX4 drifted the tag out of view before reaching height). Stale fixes never steer.
+off = PX4RawOffboard(ctx(), FakeDexi(), FakeRos())
+off._carrot = (0.0, 0.0)
+off._fixes[offboard_mod.HOVER_TAG_ID] = ((0.3, 0.0), (0.3, 0.0), time.monotonic())
+assert off._steer_to_tag() and 0 < off.ctx.get("setpoint_x") <= offboard_mod.HOVER_SPEED_MS * offboard_mod.TICK_S + 1e-9
+off._fixes[offboard_mod.HOVER_TAG_ID] = ((0.3, 0.0), (0.3, 0.0), time.monotonic() - 5)
+assert not off._steer_to_tag()
+
+# Yaw sent to PX4 never strays more than YAW_STEP_DEG from the nose (no whipping round
+# on an estimator yaw reset), and the hover setpoint stays leashed to the drone.
+off = PX4RawOffboard(ctx(), FakeDexi(), FakeRos())
+off.ctx.set("current_heading", math.radians(170))
+off.ctx.set("setpoint_heading", math.radians(-170))                    # 20 deg away, across the +-180 seam
+assert abs(math.degrees(off._yaw_command()) - 173) < 1e-6, math.degrees(off._yaw_command())
+off.ctx.set("setpoint_heading", math.radians(171))
+assert abs(math.degrees(off._yaw_command()) - 171) < 1e-6
+off._carrot = (0.0, 0.0)
+off._fixes[offboard_mod.HOVER_TAG_ID] = ((5.0, 0.0), (0.4, 0.0), time.monotonic())   # PX4 thinks the tag is far off
+for _ in range(100):
+    off._steer_to_tag()
+assert math.hypot(off.ctx.get("setpoint_x"), off.ctx.get("setpoint_y")) <= offboard_mod.HOVER_LEASH_M + 1e-9
+
+# Flight recorder: one folder per flight with ticks, tag sightings, the backend
+# log and an annotated video; it keeps rolling after the stream stops until disarm.
+import base64  # noqa: E402
+import tempfile  # noqa: E402
+import recorder as recorder_mod  # noqa: E402
+from recorder import Recorder  # noqa: E402
+recorder_mod.DISARM_TAIL_S = 0.2
+_bus = Bus()
+rec = Recorder(_bus, root=tempfile.mkdtemp())
+rec.start()
+off = PX4RawOffboard(FlowContext(_bus), FakeDexi(), FakeRos())
+off._on_odometry({"position": [1.0, 2.0, 0.0], "q": [1.0, 0.0, 0.0, 0.0]})
+off.start_heartbeat()                                                    # -> ro_control streaming -> session opens
+time.sleep(0.1)
+_frame = None
+if recorder_mod.cv2 is not None:
+    _ok, _jpg = recorder_mod.cv2.imencode(".jpg", recorder_mod.np.full((240, 320, 3), 90, recorder_mod.np.uint8))
+    _frame = "data:image/jpeg;base64," + base64.b64encode(_jpg.tobytes()).decode()
+for i in range(5):
+    off._on_odometry({"position": [1.0, 2.0, -0.5], "q": [1.0, 0.0, 0.0, 0.0]})
+    off.on_tags({"detections": [{"id": 0, "bbox": [300, 220, 40, 40]}], "w": 640, "h": 480})
+    _bus.emit("vision_overlay", {"w": 320, "h": 240, "dets": [{"x": 150, "y": 110, "w": 20, "h": 20, "label": "tag 0"}]})
+    if _frame:
+        _bus.emit("camera_frame", _frame)
+    time.sleep(0.12)
+off._state("hover climb")
+off.stop()                                                               # stream stops, still armed -> keeps recording
+time.sleep(0.3)
+assert rec.dir is not None, "recorder stopped before disarm"
+_session = rec.dir
+off._on_control_mode({"flag_armed": False})                              # disarmed -> closes DISARM_TAIL_S later
+off._on_control_mode({"flag_armed": False})
+time.sleep(0.5)
+off._on_control_mode({"flag_armed": False})
+time.sleep(0.6)
+assert rec.dir is None, "recorder never closed after disarm"
+rec.stop()
+_ticks = (_session / "ticks.csv").read_text().splitlines()
+assert len(_ticks) >= 6 and "alt_src" in _ticks[0] and "settle" in _ticks[0], _ticks[:2]
+_tags = (_session / "tags.csv").read_text().splitlines()
+assert len(_tags) == 6 and _tags[0].startswith("t,tag,fwd,right,x,y,z,vx,vy,yaw,alt"), _tags[:2]
+_events = (_session / "events.txt").read_text()
+assert "state: hover climb" in _events and "offboard stream started" in _events, _events
+assert _bus.last["log_line"] and _bus.last["rec_status"].startswith("saved ")
+if _frame:
+    _video = recorder_mod.cv2.VideoCapture(str(_session / "video.mp4"))
+    assert _video.get(recorder_mod.cv2.CAP_PROP_FRAME_COUNT) >= 4, "video has no frames"
+import flight_check  # noqa: E402
+assert len(flight_check.load(_session / "tags.csv")[1]) == 5           # the analyzer reads recorder output
+flight_check.selftest()
+
 
 # -- route: full sim - drifting optical flow, crooked placement, fake camera --
 class SimFlash:
@@ -782,8 +933,9 @@ def sim_route(hide=()):
     """10x time-scaled so it runs in seconds: every knob in m/s or s is scaled
     together, so the geometry per tick is exactly the real 10 Hz flight."""
     for knob, value in {"TICK_S": 0.01, "SPEED_MS": 4.0, "MEASURE_SPEED_MS": 2.5,
-                        "CENTER_TIMEOUT_S": 0.4, "SEARCH_WAIT_S": 0.15, "SEARCH_HOLD_S": 0.12,
-                        "POS_STALE_S": 0.5, "LAND_LED_S": 0.0}.items():
+                        "SEARCH_WAIT_S": 0.15, "SEARCH_HOLD_S": 0.12,
+                        "POS_STALE_S": 0.5, "LAND_LED_S": 0.0, "SETTLE_S": 0.1,
+                        "SETTLE_SPEED_MS": 1.0, "CENTER_S": 1.5, "VISION_AGE_S": 0.075}.items():
         setattr(offboard_mod, knob, value)
     d, flash = FakeDexi(), SimFlash()
     off = PX4RawOffboard(ctx(), d, FakeRos(), RouteProgress(), flash)
@@ -842,6 +994,45 @@ def sim_route(hide=()):
 
 COLORS = [ROUTE_COLOR_BY_ID[i] for i in range(7)]
 
+# -- estimator heading reset mid-hover (10-08 15:58: 40 -> -10 deg, then it spun to chase 40) --
+off = PX4RawOffboard(ctx(), FakeDexi(), FakeRos())
+yaw_q = lambda deg: [math.cos(math.radians(deg) / 2), 0.0, 0.0, math.sin(math.radians(deg) / 2)]
+off._on_odometry({"position": [0.0, 0.0, -1.0], "q": yaw_q(40), "reset_counter": 4})
+off._control_running = True
+off._settle = offboard_mod.Settle(math.radians(40))
+off.ctx.set("setpoint_heading", math.radians(40))
+off._on_odometry({"position": [0.0, 0.0, -1.0], "q": yaw_q(-10), "reset_counter": 5})
+assert abs(math.degrees(off.ctx.get("setpoint_heading")) + 10) < 0.1, math.degrees(off.ctx.get("setpoint_heading"))
+assert abs(math.degrees(off._settle.yaw_hold) + 10) < 0.1
+assert abs(math.degrees(off._yaw_command()) + 10) < 0.1     # PX4 is told to hold the nose, not turn it
+off._control_running = False
+
+# -- Level horizon: one calibration command, never while armed or streaming --
+d = FakeDexi()
+off = PX4RawOffboard(ctx(), d, FakeRos())
+assert off.calibrate_level() and ("calibrate_level",) in d.calls
+off.ctx.set("current_armed", True)
+d.calls.clear()
+assert not off.calibrate_level() and not d.calls
+off.ctx.set("current_armed", False)
+
+# -- failsafe flags log only what matters indoors: no GPS/QGC/mission noise --
+off = PX4RawOffboard(ctx(), FakeDexi(), FakeRos())
+indoor = {k: True for k in offboard_mod.INDOOR_NORMAL_FLAGS}
+off._on_failsafe_flags({**indoor, "offboard_control_signal_lost": True})     # landed, not streaming
+assert off._noted["PX4 failsafe flags"] == "none", off._noted
+off._control_running = True                                                 # streaming: a lost signal is real
+off._on_failsafe_flags({**indoor, "offboard_control_signal_lost": True, "local_position_invalid": True})
+assert off._noted["PX4 failsafe flags"] == "local_position_invalid, offboard_control_signal_lost", off._noted
+off._control_running = False
+
+# -- won't arm on a drifting height estimate (10-08 16:36: 0.12 m/s sitting on the pad) --
+off = PX4RawOffboard(ctx(), FakeDexi(), FakeRos())
+off.ctx.set("current_vz", 0.12)
+assert "drifting" in off._preflight()
+off.ctx.set("current_vz", 0.03)
+assert off._preflight() is None
+
 # -- hover-height slider: clamped, and live once the route took off itself --
 off = PX4RawOffboard(ctx(), FakeDexi(), FakeRos())
 off.set_climb(9)
@@ -853,6 +1044,10 @@ off.set_tuning({"key": "cam_rotation", "value": 107})
 assert offboard_mod.CAM_ROT_DEG == 90
 off.set_tuning({"key": "route_speed", "value": 9})
 assert offboard_mod.SPEED_MS == 1.0
+off.ctx.set("current_armed", True)                       # camera flips mid-air would invert the hold
+off.set_tuning({"key": "cam_rotation", "value": 270})
+assert offboard_mod.CAM_ROT_DEG == 90 and "refused" in off.ctx.bus.last["ro_command"]
+off.ctx.set("current_armed", False)
 offboard_mod.CAM_ROT_DEG = 0
 offboard_mod.SPEED_MS = 0.4
 
@@ -863,10 +1058,8 @@ assert landed != "never", "route never landed"
 miss = math.hypot(landed[0] - tags[6][0], landed[1] - tags[6][1])
 assert miss < 0.2, f"landed {miss:.2f} m from ID 6 despite drift correction"
 
-d, leds, landed, _ = sim_route(hide=(3,))                # one glare-blind tag: pass it on the map
-assert leds == COLORS, leds
-d, leds, landed, _ = sim_route(hide=(3, 4))              # two in a row: land, don't fly on blind
-assert leds == COLORS[:4], leds
+d, leds, landed, _ = sim_route(hide=(3,))                # unseen tag never counts: land at it
+assert leds == COLORS[:3], leds
 assert landed != "never"
 
 # -- vision: the detectors the 2026 scan-and-signal job depends on --------
@@ -1013,8 +1206,8 @@ def _overlay_rect():
     harness = """
     const box={left:100,top:50,width:400,height:300};      // .box
     const im ={left:150,top:50,width:300,height:300};      // <img> centred in it
-    const out=[];
-    const g={setTransform(){},clearRect(){},beginPath(){},moveTo(){},lineTo(){},stroke(){},
+    const out=[], lines=[];
+    const g={setTransform(){},clearRect(){},beginPath(){},moveTo(){},lineTo(x,y){lines.push([x,y]);},stroke(){},fill(){},
              strokeRect(x,y,w,h){out.push([x,y,w,h]);},
              fillRect(){},fillText(){},measureText:()=>({width:10}),font:'',textBaseline:''};
     const els={cam:{hidden:false,naturalWidth:600,naturalHeight:600,
@@ -1022,9 +1215,10 @@ def _overlay_rect():
                ovl:{getContext:()=>g,style:{},parentElement:{getBoundingClientRect:()=>box}}};
     const $=id=>els[id], LED={green:'#0f0'}, devicePixelRatio=1;
     let overlay={w:600,h:600,dets:[{x:300,y:300,w:60,h:60,label:'t',conf:1,color:'green'}]};
+    let arrows={cmd:[1,0],vel:null};
     %s
     drawOverlay();
-    console.log(JSON.stringify(out[0]));
+    console.log(JSON.stringify([...out[0], lines]));
     """ % src.group(0)
     p = subprocess.run(["node", "-e", harness], capture_output=True, text=True)
     assert p.returncode == 0, p.stderr
@@ -1033,13 +1227,15 @@ def _overlay_rect():
 if shutil.which("node"):
     # img spans box x 50..350 (offset 50), y 0..300; a det at source 300/600
     # sits at the image's centre -> 50+150=200 across, 150 down.
-    x, y, w, h = _overlay_rect()
+    x, y, w, h, _lines = _overlay_rect()
+    # cmd arrow (1, 0) = straight right from the image centre (200, 150),
+    # 0.4 of the shorter image side (600 px at scale 0.5) long
+    assert [round(v) for v in _lines[2]] == [320, 150], _lines
     assert (round(x), round(y)) == (200, 150), f"overlay offset wrong: {x},{y}"
     assert (round(w), round(h)) == (30, 30), f"overlay scale wrong: {w},{h}"
 
-import runpy
-runpy.run_path(str(HERE / 'test_stability.py'))
 if "--native" in sys.argv:
+    import runpy
     try:
         import rclpy  # noqa: F401
     except ImportError:
