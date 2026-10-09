@@ -12,9 +12,9 @@ camera sees says exactly where the drone is, so optical-flow drift gets wiped
 at each tag instead of piling up over 9 m. Per tag:
 
   SEEK    a carrot walks toward the tag's map position at SPEED_MS
-  CENTER  tag seen -> LED on, then settle over it; slow frames re-anchor the map
+  CENTER  tag seen -> settle over it (Settle gate), then LED on; slow frames re-anchor the map
   SEARCH  parked on the prediction and nothing in view -> small box around it
-  blind   still nothing -> pass it on prediction (MAX_BLIND_TAGS), else land
+  blind   still nothing -> land (MAX_BLIND_TAGS = 0: unseen tags never count)
 
 After ID 6 (magenta already lit) it lands. Anything weird - off the line,
 past the end, stale position, a crash in this code - lands too. Rule 5.3.7
@@ -26,6 +26,7 @@ setpoint_x/y/z, setpoint_heading.
 import math
 import threading
 import time
+from collections import deque
 
 from flows.game_config import ROUTE_COLOR_BY_ID, ROUTE_ORDER, TAG_SPACING_M
 from logsetup import get_logger
@@ -41,19 +42,21 @@ TAG0_SIDE_M = 0.0             # ID 0 sideways from takeoff, + = drone's right. k
 SPEED_MS = 0.4                # carrot speed. raise once 10/10 runs land clean
 MEASURE_SPEED_MS = 0.25       # only trust a tag fix below this - faster means a tilted camera + frame lag
 CENTER_TOL_M = 0.15           # close enough over a tag to move on
-CENTER_TIMEOUT_S = 4.0        # tag already seen + LED on, don't hover forever chasing the last cm
 SEARCH_WAIT_S = 1.5           # parked on a prediction with nothing in view this long -> search
 SEARCH_STEP_M = 0.3           # search box half-size
 SEARCH_HOLD_S = 1.2           # dwell at each search corner
-MAX_BLIND_TAGS = 1            # tags we may pass on prediction alone (glare etc) before landing instead
+MAX_BLIND_TAGS = 0            # tags we may pass on prediction alone. 0 = every checkpoint has to be seen and settled
 MAX_LATERAL_M = 0.8           # further than this off the route line -> land
 POS_STALE_S = 1.0             # no position message this long -> land
 CAM_HFOV_DEG = 62.2           # Pi Cam V2 spec. check: hfov = 2*atan(frame_w * 0.152 / (2 * tag_px * height))
-CAM_ROT_DEG = 0               # which way image-up points, clockwise from the nose (0/90/180/270). walk test shows it
+CAM_ROT_DEG = 0               # which way image-up points, clockwise from the nose (0/90/180/270). 2026-10-05 17:08 hover at 180:
+                              # 87% of pushes toward the tag moved it further away, both axes. carry tests can't judge
+                              # this - PX4 holds its estimate while disarmed (the 10-03 "180" came from one)
 CAM_MIRROR = False            # flip if the walk test has left/right backwards
+TAG_SIZE_M = 0.127            # printed tag's black square edge. tags are their own ruler: metres = pixels * this / side px.
+                              # measured 0.127 (5 in) on the printed tags, 2026-10-05
 # --------------------------------------
 
-CHECKPOINT_TIMEOUT_S = CENTER_TIMEOUT_S   # old name, kept for anything still importing it
 OFFBOARD_NAV_STATE = 14
 ARMED_STATE = 2
 NAV_NAMES = {
@@ -61,13 +64,57 @@ NAV_NAMES = {
     5: "return", 10: "acro", 12: "descend", 13: "terminated", 14: "offboard",
     15: "stabilized", 17: "takeoff", 18: "land", 20: "precision land", 21: "orbit",
 }
-STEP_M = 1.0
+NUDGE_XY_M = 0.10
+NUDGE_Z_M = 0.05
+HOVER_TAG_ID = 0              # hover test holds over this AprilTag
+HOVER_TAG_TIMEOUT_S = 2.0
+HOVER_TIME_S = 10.0           # hover test holds this long once settled over the tag, then lands. 0 = hold until Land. debug slider overrides it
+HOVER_TIME_RANGE_S = (0, 60)  # slider limits
+HOVER_MAX_CORRECTION_M = 0.50
+HOVER_LEASH_M = 0.30          # hover setpoint never further than this from the drone - a bad reading can't fling it
+HOVER_WRONG_WAY_M = 0.10      # tag error grew this much over HOVER_WRONG_WAY_S while pushing toward it -> land
+HOVER_WRONG_WAY_S = 1.5
+YAW_STEP_DEG = 3.0            # yaw sent to PX4 is never more than this off the current heading: slow, small turns only
+HOVER_SPEED_MS = 0.20         # cap on how fast the hover setpoint may move - also what keeps it stable when PX4
+                              # under-reads motion (10-05: ~10 cm seen while the floor slid 30+)
+# ------==== [STABILITY CHECKS] ====------  provisional, from STABILITY_PLAN.md
+TILT_LIMIT_DEG = 20.0         # roll/pitch past this in flight -> land
+LEVEL_WARN_DEG = 1.5          # sitting on the ground tilted more than this = level calibration off -> warn at arm.
+                              # 10-05: +2.5 deg roll at both headings, ~0.4 m/s^2 sideways push off the floor
+RATE_TOL_DEG = 8.0            # body rates under this to count as settled
+YAW_TOL_DEG = 5.0             # heading within this of the held yaw to count as settled
+SETTLE_SPEED_MS = 0.10        # PX4 and camera speed both under this to count as settled
+CENTER_IN_M = 0.10            # tag error to start settling
+CENTER_OUT_M = 0.15           # tag error that drops back to centering (hysteresis)
+SETTLE_S = 1.0                # every settle check true this long, continuously
+CENTER_S = 15.0               # never settled over a tag this long -> land, never skip it
+ACQUIRE_HITS = 3              # fresh detections in a row before trusting a tag
+VISION_AGE_S = 0.75           # tag fix older than this is stale (laptop vision over wifi)
+TAKEOFF_VZ_MS = 0.10          # climb only counts as done once vertical speed settles too
+LAND_CONFIRM_S = 3.0          # PX4 has this long to leave offboard after a land command
+GROUND_VZ_MAX_MS = 0.08       # PX4 vertical speed on the ground above this = drifting height estimate, won't arm
+LANDED_HEIGHT_M = 0.15        # disarm only within this of the arming height
+NUDGE_LIMIT_M = 0.25          # hover nudges can't offset the hold further than this from the tag
+# --------------------------------------
 LOOP_HZ = 20.0
 TICK_S = 1.0 / LOOP_HZ        # route loop period (the self-check shrinks it)
 MODE_WAIT_S = 3.0             # PX4 has this long to accept offboard / arming
 PRESTREAM_S = 1.0             # PX4 requires a healthy stream before accepting offboard
 CLIMB_WAIT_S = 8.0
+CAM_LAG_S = 0.0               # how much older a camera frame is than the newest PX4 pose. measure it: python backend/flight_check.py
+RANGE_AGE_S = 0.5             # rangefinder reading older than this -> fall back to height above the start
+TOPIC_REPORT_S = 2.0          # how often the live-topic rates go to the debug page
 LAND_LED_S = 0.5              # magenta has to be lit BEFORE touchdown - give the ring a beat
+NAV_STALE_S = 0.75            # navigation worker stalled while the publisher is alive
+TRANSIT_TIMEOUT_S = 15.0      # includes approach; reaching the predicted point is not required
+SEARCH_TIMEOUT_S = 10.0
+MAX_SEGMENT_M = 2.5
+MAP_FIX_MAX_M = 0.60          # reject the whole fix, not just its rotation
+MAP_SPACING_ERROR = 0.25
+GROUND_TILT_DEG = 5.0
+
+INDOOR_NORMAL_FLAGS = {         # always up indoors and harmless for offboard: no GPS, no home, no QGC, no mission
+    "global_position_invalid", "home_position_invalid", "gcs_connection_lost", "auto_mission_missing"}
 
 OFFBOARD_CONTROL_MODE = ("/fmu/in/offboard_control_mode",
                          "px4_msgs/msg/OffboardControlMode")
@@ -94,6 +141,94 @@ def body_to_ned(forward, right, yaw):
     """PX4 local frame: x north, y east, yaw clockwise from north."""
     return (forward * math.cos(yaw) - right * math.sin(yaw),
             forward * math.sin(yaw) + right * math.cos(yaw))
+
+
+def ned_to_image(north, east, yaw):
+    """Inverse of body_to_ned + tag_offset_body: a NED direction -> (right, down)
+    in camera pixels, same CAM_ROT/CAM_MIRROR. Overlay arrows use it, so a PX4
+    velocity arrow pointing away from where the drone really moves on screen
+    means the camera settings (or a sign) are wrong."""
+    fwd = north * math.cos(yaw) + east * math.sin(yaw)
+    right = -north * math.sin(yaw) + east * math.cos(yaw)
+    rot = math.radians(CAM_ROT_DEG)
+    img_up = fwd * math.cos(rot) + right * math.sin(rot)
+    img_right = -fwd * math.sin(rot) + right * math.cos(rot)
+    if CAM_MIRROR:
+        img_right = -img_right
+    return img_right, -img_up
+
+
+def wrap(angle):
+    return math.atan2(math.sin(angle), math.cos(angle))
+
+
+class Settle:
+    """Tag-relative settle gate for one tag. observe() takes fixes (tag minus
+    drone, NED metres); check() is True only once every settle condition has
+    held for SETTLE_S without a break. Pure - no ROS, no threads."""
+
+    def __init__(self, yaw_hold):
+        self.yaw_hold = yaw_hold
+        self.last = None            # (error, stamp) of the newest accepted fix
+        self.speed = None           # filtered drone speed relative to the tag
+        self.hits = 0
+        self.centered = False
+        self.since = None
+        self.why = "no tag yet"
+
+    def observe(self, error, stamp):
+        if not all(isinstance(v, (int, float)) and math.isfinite(v) for v in (*error, stamp)):
+            return False
+        last = self.last
+        if last and stamp <= last[1]:
+            return False            # duplicate or out-of-order frame
+        if last and stamp - last[1] <= VISION_AGE_S:
+            dt = stamp - last[1]
+            measured = tuple(-(error[i] - last[0][i]) / dt for i in range(2))
+            alpha = dt / (0.15 + dt)
+            self.speed = measured if self.speed is None else tuple(
+                (1 - alpha) * self.speed[i] + alpha * measured[i] for i in range(2))
+            self.hits += 1
+        else:
+            self.speed, self.hits = None, 1
+            self.since = None
+        self.last = (tuple(error), stamp)
+        return True
+
+    def fresh(self, now):
+        return self.last is not None and 0 <= now - self.last[1] <= VISION_AGE_S and self.hits >= ACQUIRE_HITS
+
+    def check(self, now, velocity, rates, roll, pitch, yaw, offset=(0.0, 0.0)):
+        failed = self._failed(now, velocity, rates, roll, pitch, yaw, offset)
+        self.why = failed or "settled"
+        if failed:
+            self.since = None
+            return False
+        if self.since is None:
+            self.since = now
+        return now - self.since >= SETTLE_S
+
+    def _failed(self, now, velocity, rates, roll, pitch, yaw, offset):
+        if not self.fresh(now):
+            return "tag not fresh"
+        radius = math.hypot(self.last[0][0] + offset[0], self.last[0][1] + offset[1])
+        if radius > CENTER_OUT_M:
+            self.centered = False
+        elif radius <= CENTER_IN_M:
+            self.centered = True
+        if not self.centered or radius > CENTER_IN_M:
+            return f"centering {radius * 100:.0f} cm"
+        if self.speed is None or math.hypot(*self.speed) >= SETTLE_SPEED_MS:
+            return "camera sees drift"
+        if math.hypot(*velocity) >= SETTLE_SPEED_MS:
+            return "PX4 reports drift"
+        if abs(wrap(yaw - self.yaw_hold)) >= math.radians(YAW_TOL_DEG):
+            return "heading off"
+        if max(abs(v) for v in rates) >= math.radians(RATE_TOL_DEG):
+            return "rotating"
+        if max(abs(roll), abs(pitch)) >= math.radians(TILT_LIMIT_DEG):
+            return "tilted"
+        return None
 
 
 class RouteMap:
@@ -137,6 +272,8 @@ class RouteMap:
         """A tag was measured at (n, e). Returns how far the map moved (m)."""
         predicted = self.target(tag_id)
         with self._lock:
+            if not all(math.isfinite(v) for v in (n, e)) or math.hypot(n - predicted[0], e - predicted[1]) > MAP_FIX_MAX_M:
+                return None
             if self.confirmed and tag_id == self.anchor_id:
                 # same tag again - average out pixel noise
                 n, e = (self.anchor[0] + n) / 2.0, (self.anchor[1] + e) / 2.0
@@ -146,10 +283,11 @@ class RouteMap:
                 norm = math.hypot(an, ae)
                 turn = math.atan2(self.axis[0] * ae - self.axis[1] * an,
                                   self.axis[0] * an + self.axis[1] * ae)
-                if norm > 0 and abs(turn) < self.MAX_TURN:
+                if abs(norm - 1.0) <= MAP_SPACING_ERROR and abs(turn) < self.MAX_TURN:
                     self.axis = (an / norm, ae / norm)
                 else:
                     log.warning(f"ignored axis fix from tag {tag_id}: turn {math.degrees(turn):.0f} deg")
+                    return None
             self.anchor, self.anchor_id, self.confirmed = (n, e), tag_id, True
             self.fixed.add(tag_id)
         return math.hypot(n - predicted[0], e - predicted[1])
@@ -167,8 +305,10 @@ class PX4RawOffboard:
         self.flash = flash          # FlashLedController - the route owns "routeState"
         for key in ("current_x", "current_y", "current_z", "current_heading",
                     "setpoint_x", "setpoint_y", "setpoint_z", "setpoint_heading",
-                    "current_vx", "current_vy"):
+                    "current_vx", "current_vy", "current_vz", "current_roll", "current_pitch"):
             ctx.set(key, 0.0)
+        ctx.set("current_rates", (0.0, 0.0, 0.0))
+        ctx.set("reset_count", 0)
         ctx.set("current_flight_mode", None)
         ctx.set("current_armed", False)
         ctx.set("current_dist_bottom", None)
@@ -179,6 +319,34 @@ class PX4RawOffboard:
         self._control_thread = None
         self._control_started = 0.0
         self._route_thread = None
+        self._hover_thread = None
+        self._hover_running = False
+        self._hover_offset = (0.0, 0.0)
+        self._fixes = {}            # tag id -> ((north, east) tag minus drone, monotonic stamp)
+        self._settle = None         # Settle gate for the tag being held
+        self._offboard_seen = False # offboard confirmed this flight - leaving it = pilot took over
+        self._reset_hold = None     # estimator reset count when the flight started
+        self._arm_z = None          # z when armed on the ground - disarm only near it
+        self._action_lock = threading.RLock()
+        self._command_lock = threading.RLock()
+        self._generation = 0
+        self._worker = threading.local()
+        self._sample_stamps = {}
+        self._health = {}
+        self._nav_stamp = 0.0
+        self._navigation_started = False
+        self._flight_origin = None
+        self._camera_info = None
+        self._map_hits = {}
+        self._attitudes = deque(maxlen=200)
+        self._poses = deque(maxlen=200)     # (monotonic, x, y, heading) - ~10 s, so tag fixes can use the pose at capture time
+        self._floor_z = None        # z on the ground when the stream started - height reference without a rangefinder
+        self._range = None          # (metres, monotonic) from /fmu/out/distance_sensor
+        self._tag_alt = None        # (metres, monotonic) camera height measured off the tag's pixel size
+        self._last_fix = None       # newest tag sighting, for the debug readout + recorder
+        self._msg_counts = {}       # /fmu/out topic -> messages since the last rate report
+        self._noted = {}            # last logged value per watched key, so the log shows changes only
+        self._aiding = ""           # estimator aiding sources (cs_* flags), e.g. "opt_flow rng_hgt"
         self.map = None
         self._seen = set()
         self._carrot = (0.0, 0.0)
@@ -186,6 +354,8 @@ class PX4RawOffboard:
         self._ground_z = None       # takeoff z, set only when the route took off itself
         self.climb_m = CLIMB_M
         ctx.bus.emit("climb_m", self.climb_m)
+        self.hover_s = HOVER_TIME_S
+        ctx.bus.emit("hover_s", self.hover_s)
         ctx.bus.emit("ro_armed", False)
         ctx.bus.emit("ro_control", "stopped")
         ctx.bus.emit("ro_position", "waiting")
@@ -193,90 +363,240 @@ class PX4RawOffboard:
         self._emit_tuning()
 
     def start(self):
-        # 50 ms, not the backup's 1 s - the route closes a loop on this
-        self.ros.subscribe("/fmu/out/vehicle_local_position", self._on_local_pos,
-                           message_type="px4_msgs/msg/VehicleLocalPosition",
-                           throttle_rate=50)
-        self.ros.subscribe("/fmu/out/vehicle_odometry", self._on_odometry,
-                           message_type="px4_msgs/msg/VehicleOdometry",
-                           throttle_rate=50)
-        self.ros.subscribe("/fmu/out/vehicle_status", self._on_status,
-                           throttle_rate=200)
-        self.ros.subscribe("/fmu/out/vehicle_status_v1", self._on_status,
-                           throttle_rate=200)
-        self.ros.subscribe("/fmu/out/failsafe_flags", self._on_failsafe_flags,
-                           message_type="px4_msgs/msg/FailsafeFlags",
-                           throttle_rate=200)
-        self.ros.subscribe("/fmu/out/vehicle_control_mode", self._on_control_mode,
-                           message_type="px4_msgs/msg/VehicleControlMode",
-                           throttle_rate=200)
-        self.ros.subscribe("/fmu/out/vehicle_command_ack", self._on_command_ack,
-                           message_type="px4_msgs/msg/VehicleCommandAck",
-                           throttle_rate=0)
+        # 50 ms, not the backup's 1 s - the route closes a loop on this.
+        # distance_sensor / estimator_status_flags may not be bridged on every
+        # image; the topic report below says which ones actually arrive.
+        for topic, callback, mtype, throttle in (
+                ("vehicle_local_position", self._on_local_pos, "VehicleLocalPosition", 50),
+                ("vehicle_odometry", self._on_odometry, "VehicleOdometry", 50),
+                ("vehicle_status", self._on_status, "", 200),
+                ("vehicle_status_v1", self._on_status, "", 200),
+                ("failsafe_flags", self._on_failsafe_flags, "FailsafeFlags", 200),
+                ("vehicle_control_mode", self._on_control_mode, "VehicleControlMode", 200),
+                ("vehicle_land_detected", self._on_landed, "VehicleLandDetected", 100),
+                ("vehicle_command_ack", self._on_command_ack, "VehicleCommandAck", 0),
+                ("distance_sensor", self._on_distance, "DistanceSensor", 50),
+                ("estimator_status_flags", self._on_estimator_flags, "EstimatorStatusFlags", 200)):
+            self.ros.subscribe(f"/fmu/out/{topic}", self._counted(topic, callback),
+                               message_type=f"px4_msgs/msg/{mtype}" if mtype else "",
+                               throttle_rate=throttle)
+        threading.Thread(target=self._topic_report, daemon=True).start()
+        self.ros.subscribe("/cam0/camera_info", self._on_camera_info, message_type="sensor_msgs/msg/CameraInfo")
+
+    def _counted(self, topic, callback):
+        def counted(payload):
+            self._msg_counts[topic] = self._msg_counts.get(topic, 0) + 1
+            callback(payload)
+        return counted
+
+    def _topic_report(self):
+        """Which PX4 topics really arrive, and how fast. A silent one explains a
+        lot: no distance_sensor = no real height, no odometry = no position."""
+        while True:
+            time.sleep(TOPIC_REPORT_S)
+            counts, self._msg_counts = self._msg_counts, {}
+            rates = {name: n / TOPIC_REPORT_S for name, n in counts.items()}
+            self.ctx.bus.emit("ro_topics", " · ".join(
+                f"{name.replace('vehicle_', '')} {rate:.0f}" for name, rate in sorted(rates.items())) or "none")
+            self._note("live PX4 topics", ", ".join(sorted(rates)) or "none")
+            live = "vehicle_odometry" in rates or "vehicle_local_position" in rates
+            self._note("PX4 position telemetry", "live" if live else "SILENT - rosbridge/Wi-Fi stalled or PX4 bridge down")
+
+    def _note(self, key, value):
+        """Log a watched value only when it changes - keeps log.txt a timeline, not a flood."""
+        if self._noted.get(key) != value:
+            self._noted[key] = value
+            log.info(f"{key}: {value}")
 
     # -- subscriptions ---------------------------------------------------
+    def _sample(self, key, payload):
+        stamp = payload.get("_sample_time")
+        now = time.monotonic()
+        if not isinstance(stamp, (int, float)) or not math.isfinite(stamp):
+            return False
+        if not 0 <= now - stamp <= POS_STALE_S or stamp <= self._sample_stamps.get(key, -math.inf):
+            return False
+        self._sample_stamps[key] = stamp
+        return True
+
     def _on_local_pos(self, payload):
+        # odometry owns pose; local position contributes range only.
         payload = payload or {}
-        for axis in ("x", "y", "z", "heading", "vx", "vy"):
-            value = payload.get(axis)
-            if isinstance(value, (int, float)) and math.isfinite(value):
-                self.ctx.set(f"current_{axis}", value)
-        valid = payload.get("dist_bottom_valid")
-        self.ctx.set("current_dist_bottom", payload.get("dist_bottom") if valid else None)
-        position = [payload.get(axis) for axis in ("x", "y", "z")]
-        if all(isinstance(value, (int, float)) and math.isfinite(value) for value in position):
-            self.ctx.set("pos_stamp", time.time())
-        position_valid = bool(payload.get("xy_valid", True) and payload.get("z_valid", True))
-        self.ctx.set("position_valid", position_valid)
-        self.ctx.bus.emit("ro_position", "valid" if position_valid else "warming up")
+        if not self._sample("local_range", payload):
+            return
+        distance = payload.get("dist_bottom")
+        if payload.get("dist_bottom_valid") and isinstance(distance, (int, float)) and math.isfinite(distance) and distance > 0:
+            self._range = (distance, payload["_sample_time"])
+
+    def _emit_pose(self):
         for axis in ("x", "y", "z", "heading"):
-            self.ctx.bus.emit(f"ro_{axis}",
-                              round(self.ctx.get(f"current_{axis}") * 100) / 100)
+            self.ctx.bus.emit(f"ro_{axis}", round(self.ctx.get(f"current_{axis}"), 2))
+        self._emit_arrows()
+        self.ctx.bus.emit("flight_tick", self._snapshot())
+
+    def _snapshot(self):
+        """Everything the controller knows and wants, one flat row per pose update.
+        Debug page shows it live; the recorder writes it to ticks.csv and the video."""
+        c = self.ctx
+        now = time.monotonic()
+        alt, alt_src = self._altitude_src()
+        fix = self._last_fix or {}
+        settle = self._settle
+        r = lambda v, k=3: round(v, k) if isinstance(v, (int, float)) else ""
+        return {
+            "t": round(now, 3), "wall": round(time.time(), 3),
+            "state": c.bus.last.get("route_state", ""),
+            "armed": int(bool(c.get("current_armed"))),
+            "mode": NAV_NAMES.get(c.get("current_flight_mode"), c.get("current_flight_mode")),
+            "stream": int(self._control_running),
+            "pos_valid": int(bool(c.get("position_valid"))), "resets": c.get("reset_count"),
+            "pos_age": r(time.time() - c.get("pos_stamp"), 2),
+            **{k: r(c.get(f"current_{k}")) for k in ("x", "y", "z", "vx", "vy", "vz")},
+            "roll": r(math.degrees(c.get("current_roll")), 1), "pitch": r(math.degrees(c.get("current_pitch")), 1),
+            "yaw": r(math.degrees(c.get("current_heading")), 1),
+            "rate_max": r(math.degrees(max(abs(v) for v in c.get("current_rates"))), 1),
+            "alt": r(alt), "alt_src": alt_src,
+            **{f"sp_{k}": r(c.get(f"setpoint_{k}")) for k in ("x", "y", "z")},
+            "sp_yaw": r(math.degrees(c.get("setpoint_heading")), 1),
+            "push_n": r(c.get("setpoint_x") - c.get("current_x")), "push_e": r(c.get("setpoint_y") - c.get("current_y")),
+            "tag": fix.get("tag", ""), "tag_fwd": r(fix.get("fwd")), "tag_right": r(fix.get("right")),
+            "tag_n": r(fix.get("dn")), "tag_e": r(fix.get("de")),
+            "tag_err": r(math.hypot(fix["fwd"], fix["right"])) if fix else "",
+            "tag_age": r(now - fix["captured"], 2) if fix else "",
+            "settle": settle.why if settle else "",
+            "nudge_n": r(self._hover_offset[0]), "nudge_e": r(self._hover_offset[1]),
+            "aiding": self._aiding,
+        }
+
+    def _emit_arrows(self):
+        """Camera-overlay arrows, (right, down) image direction scaled 0..1:
+        cmd = where the setpoint is pulling the drone, vel = where PX4 says it's moving."""
+        c = self.ctx
+        yaw = c.get("current_heading")
+
+        def arrow(n, e, full, floor):
+            size = math.hypot(n, e)
+            if size < floor:
+                return None
+            dx, dy = ned_to_image(n / size, e / size, yaw)
+            return [round(dx * min(1.0, size / full), 3), round(dy * min(1.0, size / full), 3)]
+
+        cmd = arrow(c.get("setpoint_x") - c.get("current_x"), c.get("setpoint_y") - c.get("current_y"),
+                    0.5, 0.02) if self._control_running else None
+        self.ctx.bus.emit("flight_arrows", {"cmd": cmd,
+                                            "vel": arrow(c.get("current_vx"), c.get("current_vy"), 0.5, 0.03)})
 
     def _on_odometry(self, payload):
         payload = payload or {}
-        position = payload.get("position") or []
-        velocity = payload.get("velocity") or []
-        q = payload.get("q") or []
-        if len(position) < 3:
+        if not self._sample("pose", payload):
             return
-        update = {"x": position[0], "y": position[1], "z": position[2]}
-        if len(velocity) >= 2:
-            update.update({"vx": velocity[0], "vy": velocity[1]})
-        if len(q) >= 4 and all(isinstance(v, (int, float)) and math.isfinite(v) for v in q[:4]):
-            w, x, y, z = q[:4]
-            update["heading"] = math.atan2(2 * (w * z + x * y),
-                                            1 - 2 * (y * y + z * z))
-        valid = self.ctx.get("position_valid")
-        update.update({"xy_valid": valid, "z_valid": valid})
-        self._on_local_pos(update)
+        position, velocity, q, rates = (payload.get(k) or [] for k in ("position", "velocity", "q", "angular_velocity"))
+        valid = (payload.get("pose_frame") == 1 and payload.get("velocity_frame") == 1
+                 and len(position) == len(velocity) == len(rates) == 3 and len(q) == 4
+                 and all(isinstance(v, (int, float)) and math.isfinite(v) for v in position + velocity + q + rates)
+                 and isinstance(payload.get("reset_counter"), int))
+        if valid:
+            norm = math.sqrt(sum(v * v for v in q))
+            valid = 0.95 <= norm <= 1.05
+        self.ctx.set("pose_valid", valid)
+        if not valid:
+            return
+        w, x, y, z = (v / norm for v in q)
+        roll = math.atan2(2 * (w * x + y * z), 1 - 2 * (x * x + y * y))
+        pitch = math.asin(max(-1.0, min(1.0, 2 * (w * y - z * x))))
+        yaw = math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z))
+        for key, value in zip(("x", "y", "z", "vx", "vy", "vz", "roll", "pitch", "heading"), position + velocity + [roll, pitch, yaw]):
+            self.ctx.set("current_" + key, value)
+        self.ctx.set("current_rates", tuple(rates))
+        self.ctx.set("reset_count", payload["reset_counter"])
+        self.ctx.set("pos_stamp", time.time() - (time.monotonic() - payload["_sample_time"]))
+        self._poses.append((payload["_sample_time"], position[0], position[1], yaw))
+        self._attitudes.append((payload["_sample_time"], roll, pitch, yaw, payload["reset_counter"]))
+        self.ctx.bus.emit("stability_attitude", ", ".join(f"{math.degrees(v):.1f}°" for v in (roll, pitch, yaw)))
+        self._emit_pose()
 
     def _on_failsafe_flags(self, payload):
         payload = payload or {}
-        valid = not (payload.get("local_position_invalid", True)
-                     or payload.get("local_altitude_invalid", True))
+        if not self._sample("health", payload):
+            return
+        self._health = payload
+        valid = not any(payload.get(k, True) for k in ("local_position_invalid", "local_altitude_invalid",
+                                                       "local_velocity_invalid", "attitude_invalid", "angular_velocity_invalid"))
         self.ctx.set("position_valid", valid)
-        self.ctx.bus.emit("ro_position", "valid" if valid else "warming up")
+        self.ctx.bus.emit("ro_position", "valid" if valid else "invalid")
+        normal = INDOOR_NORMAL_FLAGS | (set() if self._control_running else {"offboard_control_signal_lost"})
+        self._note("PX4 failsafe flags", ", ".join(sorted(k for k, v in payload.items() if v is True and k not in normal)) or "none")
+
+    def _on_estimator_flags(self, payload):
+        """What EKF2 is fusing. Optical flow (opt_flow) dropping out mid-hover =
+        dead reckoning = the drone drifts and PX4 doesn't know it."""
+        payload = payload or {}
+        self._aiding = " ".join(k[3:] for k, v in sorted(payload.items()) if v is True and k.startswith("cs_"))
+        self._note("estimator aiding", self._aiding or "none")
+        self._note("estimator faults", " ".join(k for k, v in sorted(payload.items())
+                                                 if v is True and k.startswith(("fs_", "reject_"))) or "none")
+
+    def _on_distance(self, payload):
+        payload = payload or {}
+        if not self._sample("range", payload) or payload.get("orientation") != 25:
+            return
+        d = payload.get("current_distance")
+        lo, hi = payload.get("min_distance", 0.0), payload.get("max_distance", 100.0)
+        if isinstance(d, (int, float)) and math.isfinite(d) and lo <= d <= hi:
+            self._range = (d, payload["_sample_time"])
 
     def _on_status(self, payload):
         payload = payload or {}
-        mode = payload.get("nav_state")
-        self.ctx.set("current_flight_mode", mode)
-        if payload.get("arming_state") is not None:
+        if not self._sample("status", payload):
+            return
+        self.ctx.set("nav_state", payload.get("nav_state"))
+        if self._fresh("control"):
+            return
+        if payload.get("arming_state") in (1, 2) and isinstance(payload.get("nav_state"), int):
             self.ctx.set("current_armed", payload["arming_state"] == ARMED_STATE)
-        mode_name = NAV_NAMES.get(mode, mode)
-        self.ctx.bus.emit("ro_mode", mode_name)
-        self.ctx.bus.emit("ro_armed", self.ctx.get("current_armed"))
+            self.ctx.set("current_flight_mode", payload["nav_state"])
+            self._sample_stamps["mode"] = payload["_sample_time"]
+            self._emit_mode()
 
     def _on_control_mode(self, payload):
         payload = payload or {}
-        if payload.get("flag_armed") is not None:
-            self.ctx.set("current_armed", bool(payload["flag_armed"]))
-            self.ctx.bus.emit("ro_armed", self.ctx.get("current_armed"))
-        if payload.get("flag_control_offboard_enabled") is not None:
-            mode = OFFBOARD_NAV_STATE if payload["flag_control_offboard_enabled"] else 0
-            self.ctx.set("current_flight_mode", mode)
-            self.ctx.bus.emit("ro_mode", NAV_NAMES.get(mode, mode))
+        if not self._sample("control", payload):
+            return
+        if not all(isinstance(payload.get(k), bool) for k in ("flag_armed", "flag_control_offboard_enabled")):
+            return
+        self.ctx.set("current_armed", payload["flag_armed"])
+        mode = OFFBOARD_NAV_STATE if payload["flag_control_offboard_enabled"] else None
+        if mode is None and self._fresh("status") and self.ctx.get("nav_state") != OFFBOARD_NAV_STATE:
+            mode = self.ctx.get("nav_state")
+        self.ctx.set("current_flight_mode", mode)
+        self._sample_stamps["mode"] = payload["_sample_time"]
+        self._emit_mode()
+
+    def _emit_mode(self):
+        self.ctx.bus.emit("ro_mode", NAV_NAMES.get(self.ctx.get("current_flight_mode"), "not offboard / unknown"))
+        self.ctx.bus.emit("ro_armed", self.ctx.get("current_armed"))
+        self._note("armed", self.ctx.get("current_armed"))
+
+    def _on_landed(self, payload):
+        if self._sample("landed", payload) and isinstance(payload.get("landed"), bool):
+            self.ctx.set("landed", payload["landed"])
+
+    def _on_camera_info(self, payload):
+        k = payload.get("k") or []
+        if len(k) == 9 and all(isinstance(v, (int, float)) and math.isfinite(v) for v in k) and k[0] > 0 and k[4] > 0:
+            self._camera_info = payload
+
+    def _fresh(self, key):
+        return 0 <= time.monotonic() - self._sample_stamps.get(key, -math.inf) <= POS_STALE_S
+
+    def _telemetry_error(self):
+        if not self._fresh("pose") or not self.ctx.get("pose_valid"):
+            return "fresh NED pose, velocity and attitude required"
+        if not self._fresh("mode"):
+            return "armed/mode telemetry stale"
+        if not self._fresh("health"):
+            return "estimator health stale"
+        return None
 
     def _on_command_ack(self, payload):
         payload = payload or {}
@@ -287,49 +607,137 @@ class PX4RawOffboard:
         self._status(f"command {command}: {names.get(result, result)}")
 
     # -- PX4 offboard stream --------------------------------------------
-    def _control_loop(self):
-        while self._control_running:
+    def _token(self):
+        return getattr(self._worker, "generation", self._generation)
+
+    def _active(self, generation=None):
+        return (self._token() if generation is None else generation) == self._generation
+
+    def _send(self, action, *args, generation=None):
+        generation = self._token() if generation is None else generation
+        with self._command_lock:
+            if not self._active(generation):
+                return False
+            action(*args)
+            return True
+
+    def _cancel(self):
+        with self._command_lock:
+            self._generation += 1
+            self._hover_running = self._control_running = False
+            self._navigation_started = self._offboard_seen = False
+            self.ctx.set("route_running", False)
+            self.ctx.bus.emit("ro_control", "stopped")
+            return self._generation
+
+    def _run_worker(self, action, generation):
+        self._worker.generation = generation
+        if self._active():
+            action()
+
+    def _workers_busy(self):
+        return any(t and t.is_alive() for t in (self._hover_thread, self._route_thread))
+
+    def _control_loop(self, generation=None):
+        generation = self._generation if generation is None else generation
+        while self._control_running and self._active(generation):
+            if not self._watchdog(generation):
+                return
             stamp = time.time_ns() // 1000
             try:
-                self.ros.publish(*OFFBOARD_CONTROL_MODE, {
-                    "timestamp": stamp, "position": True, "velocity": False,
-                    "acceleration": False, "attitude": False, "body_rate": False,
-                    "thrust_and_torque": False, "direct_actuator": False,
-                })
-                self.ros.publish(*TRAJECTORY_SETPOINT, {
-                    "timestamp": stamp,
-                    "position": [self.ctx.get("setpoint_x"),
-                                 self.ctx.get("setpoint_y"),
-                                 self.ctx.get("setpoint_z")],
-                    "yaw": self.ctx.get("setpoint_heading"),
-                })
+                with self._command_lock:
+                    if not self._active(generation):
+                        return
+                    self.ros.publish(*OFFBOARD_CONTROL_MODE, {
+                        "timestamp": stamp, "position": True, "velocity": False,
+                        "acceleration": False, "attitude": False, "body_rate": False,
+                        "thrust_and_torque": False, "direct_actuator": False,
+                    })
+                    self.ros.publish(*TRAJECTORY_SETPOINT, {
+                        "timestamp": stamp,
+                        "position": [self.ctx.get("setpoint_x"), self.ctx.get("setpoint_y"), self.ctx.get("setpoint_z")],
+                        "yaw": self._yaw_command(),
+                    })
             except Exception as exc:
-                self._control_running = False
-                self.ctx.bus.emit("ro_control", "error")
-                self._status(f"control stream failed: {exc}")
+                if self._active(generation):
+                    self.stop()
+                    self._status(f"control stream failed: {exc}")
                 return
             for axis in ("x", "y", "z"):
                 self.ctx.bus.emit(f"ro_sp{axis}",
                                   round(self.ctx.get(f"setpoint_{axis}") * 100) / 100)
             threading.Event().wait(1.0 / LOOP_HZ)
 
+    def _yaw_command(self):
+        """Held heading, but never more than YAW_STEP_DEG from where the nose points now -
+        PX4 only ever sees a small yaw error, so it can't whip round (estimator yaw reset,
+        a bad hold value)."""
+        now = self.ctx.get("current_heading")
+        step = math.radians(YAW_STEP_DEG)
+        return wrap(now + max(-step, min(step, wrap(self.ctx.get("setpoint_heading") - now))))
+
     def _start_control(self):
-        if self._control_running:
-            return
-        self._pause_manager(True)
-        self._init_setpoints()
-        self._control_running = True
-        self._control_started = time.monotonic()
-        self._control_thread = threading.Thread(target=self._control_loop, daemon=True)
-        self._control_thread.start()
-        self.ctx.bus.emit("ro_control", "streaming")
-        self._status("offboard stream started")
+        generation = self._token()
+        if not self._active(generation):
+            return False
+        why = self._telemetry_error() or self.ros.flight_error()
+        if why:
+            self._status(why)
+            return False
+        with self._command_lock:
+            if not self._active(generation):
+                return False
+            if self._control_running:
+                return True
+            if self._control_thread and self._control_thread.is_alive():
+                self._status("previous flight stream is stopping")
+                return False
+            if not self.ctx.get("current_armed"):
+                self._floor_z = self.ctx.get("current_z")
+            self._init_setpoints()
+            self._reset_hold = self.ctx.get("reset_count")
+            self._control_running = True
+            self._control_started = time.monotonic()
+            self._control_thread = threading.Thread(target=self._control_loop, args=(generation,), daemon=True)
+            self._control_thread.start()
+            self.ctx.bus.emit("ro_control", "streaming")
+            self._status("offboard stream started")
+        return True
 
     def _prestream(self):
-        self._start_control()
-        remaining = PRESTREAM_S - (time.monotonic() - self._control_started)
-        if remaining > 0:
-            time.sleep(remaining)
+        generation = self._token()
+        if not self._start_control():
+            return False
+        return self._wait_for(lambda: time.monotonic() - self._control_started >= PRESTREAM_S,
+                              PRESTREAM_S + 0.5, "prestream failed", generation)
+
+    def _watchdog(self, generation):
+        if not self._active(generation):
+            return False
+        why = self._telemetry_error() or self.ros.flight_error()
+        if self._reset_hold is not None and self.ctx.get("reset_count") != self._reset_hold:
+            why = "estimator reset - hold frame changed"
+        if self._navigation_started and time.monotonic() - self._nav_stamp > NAV_STALE_S:
+            why = "navigation worker stalled"
+        if self.ctx.get("current_armed") and self._tilted():
+            why = "tilt outside tested envelope"
+        if self._offboard_seen and (not self.ctx.get("current_armed") or self.ctx.get("current_flight_mode") != OFFBOARD_NAV_STATE):
+            self.stop()
+            self._status("pilot/PX4 left offboard - autonomy stopped")
+            return False
+        if self._offboard_seen and not self.ctx.get("position_valid"):
+            why = "PX4 estimate invalid"
+        if why:
+            with self._command_lock:
+                if not self._active(generation):
+                    return False
+                if self.ctx.get("current_armed"):
+                    self.land()
+                else:
+                    self.stop()
+            self._status(why)
+            return False
+        return True
 
     # -- dashboard entry points ---------------------------------------
     def start_heartbeat(self):
@@ -338,82 +746,162 @@ class PX4RawOffboard:
     def start_control_loop(self):
         self._start_control()
 
+    def prepare(self):
+        if not self._prestream():
+            return False
+        self._status("setpoint stream ready")
+        return True
+
     def arm(self):
-        self._prestream()
-        self.dexi.arm()
-        self._status("arm sent")
-        return self._wait_for(lambda: self.ctx.get("current_armed"), MODE_WAIT_S, "arm not accepted")
+        generation = self._token()
+        with self._action_lock:
+            if not self._active(generation):
+                return False
+            if self.ctx.get("current_armed"):
+                self._status("already armed")
+                return True
+            why = self._preflight()
+            if why:
+                self._status(f"not arming: {why}")
+                return False
+            roll, pitch = (math.degrees(self.ctx.get(k)) for k in ("current_roll", "current_pitch"))
+            if max(abs(roll), abs(pitch)) > LEVEL_WARN_DEG:
+                log.warning(f"drone sits tilted on the ground (roll {roll:+.1f}, pitch {pitch:+.1f} deg) - if the floor is "
+                            "level, run QGC Sensors > Level Horizon: that tilt pushes it sideways right off the pad")
+            if not self._prestream() or not self._active(generation):
+                return False
+            with self._command_lock:
+                if not self._active(generation) or self._telemetry_error():
+                    return False
+                self._init_setpoints()
+                if not self._send(self.dexi.arm, generation=generation):
+                    return False
+            self._status("arm sent")
+            if not self._wait_for(lambda: self.ctx.get("current_armed"), MODE_WAIT_S, "arm not accepted", generation):
+                return False
+            self._arm_z = self.ctx.get("current_z")
+            return True
 
     def offboard_mode(self):
-        self._prestream()
-        self.dexi.set_mode(1, 6)
-        self._status("offboard sent")
-        return self._wait_for(lambda: self.ctx.get("current_flight_mode") == OFFBOARD_NAV_STATE,
-                              MODE_WAIT_S, "offboard not accepted")
+        generation = self._token()
+        with self._action_lock:
+            if not self._active(generation) or self._telemetry_error():
+                return False
+            if self.ctx.get("current_flight_mode") == OFFBOARD_NAV_STATE:
+                self._status("offboard active")
+                return True
+            if not self._prestream() or not self._send(self.dexi.set_mode, 1, 6, generation=generation):
+                return False
+            self._status("offboard sent")
+            ready = self._wait_for(lambda: self._fresh("mode") and self.ctx.get("current_flight_mode") == OFFBOARD_NAV_STATE,
+                                   MODE_WAIT_S, "offboard not accepted", generation)
+            if ready:
+                self._offboard_seen = True
+            return ready
 
     def land(self):
-        self.ctx.set("route_running", False)
-        self._control_running = False
-        self.ctx.bus.emit("ro_control", "stopped")
-        self.dexi.land()
-        self._pause_manager(False)
-        self._status("land sent")
+        with self._command_lock:
+            if not self._active():
+                return False
+            generation = self._cancel()
+            self.dexi.land()
+        self._status("land requested - awaiting flight telemetry")
+        threading.Thread(target=self._run_worker, args=(self._confirm_land, generation), daemon=True).start()
+        return True
+
+    def _confirm_land(self):
+        accepted = lambda: self._fresh("status") and self.ctx.get("nav_state") in (18, 20)
+        if not self._wait_for(accepted, LAND_CONFIRM_S, "land NOT confirmed - take over on RC"):
+            return
+        self._status("landing mode confirmed")
+        if self._wait_for(lambda: self._fresh("mode") and not self.ctx.get("current_armed")
+                          and self._fresh("landed") and self.ctx.get("landed"),
+                          60.0, "touchdown not confirmed - check the drone"):
+            self._status("landed + disarmed")
 
     def disarm(self):
-        self.ctx.set("route_running", False)
-        self._control_running = False
-        self.ctx.bus.emit("ro_control", "stopped")
-        self.dexi.disarm()
-        self._pause_manager(False)
-        self._status("disarm sent")
+        if self._telemetry_error() or (self.ctx.get("current_armed") and not self._on_ground()):
+            self._status("not disarming: ground state unconfirmed - Land first")
+            return False
+        with self._command_lock:
+            self._cancel()
+            self.dexi.disarm()
+        self._status("disarm requested")
+        return True
 
     def takeoff(self):
-        if not self.ctx.get("current_armed"):
-            self._status("arm first")
-            return False
-        if not self.offboard_mode():
-            return False
-        self.ctx.set("setpoint_x", self.ctx.get("current_x"))
-        self.ctx.set("setpoint_y", self.ctx.get("current_y"))
-        self.ctx.set("setpoint_z", self.ctx.get("current_z") - 2)
-        self.ctx.set("setpoint_heading", self.ctx.get("current_heading"))
-        self._status("takeoff setpoint sent")
+        with self._command_lock:
+            if self._workers_busy():
+                self._status("previous flight worker is still running")
+                return False
+            why = self._preflight()
+            if why or self._camera_info is None:
+                self._status(why or "camera calibration unavailable")
+                return False
+            self._hover_running = True
+            self._hover_offset = (0.0, 0.0)
+            self._hover_thread = threading.Thread(target=self._run_worker, args=(self._hover_test, self._generation), daemon=True)
+            self._hover_thread.start()
+        self._status("hover test starting")
         return True
 
     def move(self, direction):
+        if self._telemetry_error() or self.ctx.get("route_running"):
+            self._status("nudge refused: route active or telemetry stale")
+            return False
         if direction not in {"forward", "backward", "left", "right", "up", "down"}:
             return False
         if not self.ctx.get("current_armed"):
             self._status("arm first")
             return False
-        if not self.offboard_mode():
+        generation = self._token()
+        if not self.offboard_mode() or not self._active(generation):
             return False
+        self._offboard_seen = True
         angles = {"forward": 0.0, "backward": math.pi,
                   "left": -math.pi / 2, "right": math.pi / 2}
+        if self._hover_running:
+            if direction in ("up", "down"):
+                self.set_climb(self.climb_m + (NUDGE_Z_M if direction == "up" else -NUDGE_Z_M))
+            else:
+                heading = self.ctx.get("setpoint_heading") + angles[direction]
+                n = self._hover_offset[0] + NUDGE_XY_M * math.cos(heading)
+                e = self._hover_offset[1] + NUDGE_XY_M * math.sin(heading)
+                scale = min(1.0, NUDGE_LIMIT_M / max(math.hypot(n, e), 1e-9))
+                self._hover_offset = (n * scale, e * scale)
+            self._status(f"hover nudge {direction}")
+            return True
         if direction in ("up", "down"):
-            dz = -STEP_M if direction == "up" else STEP_M
+            dz = -NUDGE_Z_M if direction == "up" else NUDGE_Z_M
             self.ctx.set("setpoint_z", self.ctx.get("current_z") + dz)
             self._status(f"nudge {direction}")
             return True
         heading = self.ctx.get("current_heading") + angles[direction]
         self.ctx.set("setpoint_x",
-                     STEP_M * math.cos(heading) + self.ctx.get("current_x"))
+                     NUDGE_XY_M * math.cos(heading) + self.ctx.get("current_x"))
         self.ctx.set("setpoint_y",
-                     STEP_M * math.sin(heading) + self.ctx.get("current_y"))
+                     NUDGE_XY_M * math.sin(heading) + self.ctx.get("current_y"))
         self._status(f"nudge {direction}")
         return True
 
     # -- 2026 Phase 1 route (hands-off, tag-anchored) ---------------------
     def run_route(self):
-        """One press, hands-off from here: offboard, arm, climb, fly ID 0-6, land.
-        Put the drone on the helipad nose-down-the-route first (toward ID 0)."""
-        if self.route is None or self.ctx.get("route_running"):
-            return
-        self.route.reset(autonomous=True)
-        self.ctx.bus.emit("route_next_id", self.route.next_id)
-        self.ctx.set("route_running", True)
-        self._route_thread = threading.Thread(target=self._route_loop, daemon=True)
-        self._route_thread.start()
+        with self._command_lock:
+            if self.route is None or self._workers_busy():
+                self._status("previous flight worker is still running")
+                return False
+            why = self._preflight()
+            if why or self._camera_info is None:
+                self._status(why or "camera calibration unavailable")
+                return False
+            self.route.reset(autonomous=True)
+            self._fixes.clear()
+            self._map_hits.clear()
+            self.ctx.bus.emit("route_next_id", self.route.next_id)
+            self.ctx.set("route_running", True)
+            self._route_thread = threading.Thread(target=self._run_worker, args=(self._route_loop, self._generation), daemon=True)
+            self._route_thread.start()
+            return True
 
     def set_climb(self, metres):
         """Hover-height slider. Live: mid-flight it moves the height setpoint too."""
@@ -423,12 +911,21 @@ class PX4RawOffboard:
             self.ctx.set("setpoint_z", self._ground_z - self.climb_m)
         log.info(f"hover height -> {self.climb_m:.2f} m")
 
+    def set_hover_time(self, seconds):
+        """Hover-time slider. Live: changing it mid-hover moves the landing time too."""
+        self.hover_s = max(HOVER_TIME_RANGE_S[0], min(HOVER_TIME_RANGE_S[1], float(seconds)))
+        self.ctx.bus.emit("hover_s", self.hover_s)
+        log.info(f"hover time -> {self.hover_s:.0f} s")
+
     def set_tuning(self, payload):
         """Live route-calibration knobs. Values reset on restart; proven settings
         still belong in the constants at the top of this file."""
         global CAM_HFOV_DEG, CAM_ROT_DEG, CAM_MIRROR, HELIPAD_TO_TAG0_M, TAG0_SIDE_M, SPEED_MS
         if not isinstance(payload, dict):
             return
+        if self.ctx.get("current_armed"):
+            self._status("tuning refused - land and disarm first")
+            return self._emit_tuning()          # snap the sliders back
         key, value = payload.get("key"), payload.get("value")
         limits = {
             "cam_hfov": (40.0, 100.0), "cam_rotation": (0, 270),
@@ -451,6 +948,7 @@ class PX4RawOffboard:
             if key == "route_speed": SPEED_MS = value
         else:
             return
+        log.info(f"tuning {key} -> {value}")
         self._emit_tuning()
 
     def _emit_tuning(self):
@@ -463,251 +961,453 @@ class PX4RawOffboard:
             self.ctx.bus.emit(f"tune_{key}", value)
 
     def stop_route(self):
-        """Stops steering; the last setpoint stays, so it just hovers in offboard."""
-        if self.ctx.get("route_running"):
-            log.info("route stopped from dashboard - hovering on the last setpoint")
-        self.ctx.set("route_running", False)
+        # stop is a landing, so a canceled route cannot leave an unattended hold.
         if self.route is not None:
             self.route.mark_manual()
+        return self.land() if self.ctx.get("current_armed") else self.stop()
 
     def on_tags(self, payload):
-        """Vision frames (via the AprilTag scanner). Any route tag in view counts as
-        'seen'; only slow frames are trusted to move the map."""
-        route_map = self.map
-        if route_map is None or not self.ctx.get("route_running"):
-            return
         payload = payload or {}
-        width, height_px = payload.get("w"), payload.get("h")
-        if not width or not height_px:
-            return      # the Pi's own detection topic carries no frame size
-        c = self.ctx
-        is_slow = math.hypot(c.get("current_vx"), c.get("current_vy")) < MEASURE_SPEED_MS
+        if not self._sample("vision", payload):
+            return
+        captured = payload["_sample_time"]
+        if time.monotonic() - captured > VISION_AGE_S or self._camera_info is None:
+            return
+        attitudes = list(self._attitudes)
+        if not attitudes or captured < attitudes[0][0] or captured > attitudes[-1][0] + 0.15:
+            return
+        attitude = min(attitudes, key=lambda a: abs(a[0] - captured))
+        if abs(attitude[0] - captured) > 0.15 or attitude[4] != self.ctx.get("reset_count"):
+            return
+        px, py, yaw = self._pose_at(captured)
         for det in payload.get("detections") or []:
             tag_id = det.get("id")
-            if tag_id not in ROUTE_COLOR_BY_ID or not det.get("bbox"):
+            if not isinstance(tag_id, int) or tag_id not in ROUTE_COLOR_BY_ID:
+                continue
+            measurement = self._project_tag(det, payload, attitude[1:4])
+            if measurement is None:
+                continue
+            dn, de, altitude = measurement
+            self._tag_alt = (altitude, captured)
+            self._fixes[tag_id] = ((px + dn, py + de), (dn, de), captured)
+            fwd = dn * math.cos(yaw) + de * math.sin(yaw)
+            right = -dn * math.sin(yaw) + de * math.cos(yaw)
+            self._last_fix = {"tag": tag_id, "fwd": fwd, "right": right, "dn": dn, "de": de, "captured": captured}
+            self._emit_fix(tag_id, fwd, right)
+            previous = self._map_hits.get(tag_id)
+            point = (px + dn, py + de)
+            hits = previous[2] + 1 if previous and captured - previous[1] < VISION_AGE_S and math.dist(point, previous[0]) < 0.15 else 1
+            self._map_hits[tag_id] = (point, captured, hits)
+            if self.map is None or not self.ctx.get("route_running") or hits < ACQUIRE_HITS:
                 continue
             self._seen.add(tag_id)
-            if not is_slow:
+            if math.hypot(self.ctx.get("current_vx"), self.ctx.get("current_vy")) >= MEASURE_SPEED_MS:
                 continue
-            x, y, w, h = det["bbox"]
-            fwd, right = tag_offset_body(x + w / 2.0, y + h / 2.0, width, height_px, self._altitude())
-            dn, de = body_to_ned(fwd, right, c.get("current_heading"))
-            moved = route_map.fix(tag_id, c.get("current_x") + dn, c.get("current_y") + de)
-            if moved > 0.05:        # only log real corrections, not pixel jitter
+            moved = self.map.fix(tag_id, *point)
+            if moved is not None and moved > 0.05:
                 log.info(f"fix tag {tag_id}: map moved {moved * 100:.0f} cm")
 
-    # -- route internals --------------------------------------------------
+    def _project_tag(self, det, frame, attitude):
+        # Intersect calibrated corner rays with a horizontal plane. Known tag size
+        # gives plane height; full attitude removes apparent motion from tilt.
+        import cv2
+        import numpy as np
+        info = self._camera_info
+        if (frame.get("w"), frame.get("h")) != (info.get("width"), info.get("height")):
+            return None
+        corners = np.asarray(det.get("corners", []), dtype=float)
+        if corners.shape != (4, 2) or not np.isfinite(corners).all():
+            return None
+        if info.get("distortion_model", "plumb_bob") not in ("plumb_bob", "rational_polynomial"):
+            return None
+        k = np.asarray(info["k"], dtype=float).reshape(3, 3)
+        distortion = np.asarray(info.get("d", []), dtype=float)
+        if not np.isfinite(distortion).all():
+            return None
+        rays = cv2.undistortPoints(corners.reshape(-1, 1, 2), k, distortion if distortion.size else None).reshape(4, 2)
+        x, y = rays[:, 0] * (-1 if CAM_MIRROR else 1), rays[:, 1]
+        rot = math.radians(CAM_ROT_DEG)
+        body = np.column_stack((-y * math.cos(rot) - x * math.sin(rot),
+                                -y * math.sin(rot) + x * math.cos(rot), np.ones(4)))
+        roll, pitch, yaw = attitude
+        cr, sr, cp, sp, cy, sy = math.cos(roll), math.sin(roll), math.cos(pitch), math.sin(pitch), math.cos(yaw), math.sin(yaw)
+        rotation = np.array([[cy * cp, cy * sp * sr - sy * cr, cy * sp * cr + sy * sr],
+                             [sy * cp, sy * sp * sr + cy * cr, sy * sp * cr - cy * sr],
+                             [-sp, cp * sr, cp * cr]])
+        world = body @ rotation.T
+        if np.min(world[:, 2]) < 0.5:
+            return None
+        plane = world[:, :2] / world[:, 2:]
+        sides = np.linalg.norm(plane - np.roll(plane, 1, axis=0), axis=1)
+        if min(sides) <= 0 or max(sides) / min(sides) > 1.25:
+            return None
+        altitude = TAG_SIZE_M / float(np.mean(sides))
+        if not 0.15 <= altitude <= 3.0:
+            return None
+        north, east = plane.mean(axis=0) * altitude
+        return float(north), float(east), altitude
+
+    def _pose_at(self, stamp):
+        poses = list(self._poses)
+        if not poses:
+            return self.ctx.get("current_x"), self.ctx.get("current_y"), self.ctx.get("current_heading")
+        for a, b in zip(poses, poses[1:]):
+            if a[0] <= stamp <= b[0]:
+                k = (stamp - a[0]) / max(b[0] - a[0], 1e-9)
+                return a[1] + k * (b[1] - a[1]), a[2] + k * (b[2] - a[2]), a[3] + k * wrap(b[3] - a[3])
+        return poses[-1][1:] if stamp >= poses[-1][0] else poses[0][1:]
+
+    def _emit_fix(self, tag_id, fwd, right):
+        c = self.ctx
+        c.bus.emit("tag_fix", {
+            "t": f"{self._last_fix['captured']:.3f}", "tag": tag_id, "fwd": f"{fwd:.4f}", "right": f"{right:.4f}",
+            **{k: f"{c.get('current_' + k):.4f}" for k in ("x", "y", "z", "vx", "vy")},
+            "yaw": f"{c.get('current_heading'):.4f}", "alt": f"{self._altitude():.3f}",
+            "sp_x": f"{c.get('setpoint_x'):.4f}", "sp_y": f"{c.get('setpoint_y'):.4f}",
+            "cam_rot": CAM_ROT_DEG, "cam_mirror": int(CAM_MIRROR), "cam_lag": CAM_LAG_S,
+            "state": c.bus.last.get("route_state", ""), "pos_age": f"{time.time() - c.get('pos_stamp'):.3f}"})
+
+    def _hover_test(self):
+        try:
+            c = self.ctx
+            was_armed = c.get("current_armed")
+            ground = self._on_ground()
+            if was_armed and not ground and not self._airborne():
+                self._status("hover refused: airborne state unknown")
+                return self.stop()
+            if not self.arm() or not self.offboard_mode() or not self._active():
+                return self._abort("hover startup failed") if self._active() else None
+            self._begin_flight()
+            airborne = was_armed and not ground
+            self._ground_z = c.get("current_z") + self.climb_m if airborne else c.get("current_z")
+            self._floor_z = self._ground_z
+            self._carrot = (c.get("current_x"), c.get("current_y"))
+            c.set("setpoint_x", self._carrot[0])
+            c.set("setpoint_y", self._carrot[1])
+            c.set("setpoint_z", self._ground_z - self.climb_m)
+            c.set("setpoint_heading", c.get("current_heading"))
+            self._state("hover climb")
+            if not self._wait_hover(lambda: abs(c.get("current_z") - (self._ground_z - self.climb_m)) < 0.15
+                                    and abs(c.get("current_vz")) < TAKEOFF_VZ_MS, CLIMB_WAIT_S):
+                return self._hover_running and self._abort("never reached hover height")
+            self._at_height()
+            self._settle = settle = Settle(c.get("setpoint_heading"))
+            self._state(f"acquiring tag {HOVER_TAG_ID}")
+            lost_since = centering_since = time.monotonic()
+            errors = deque()
+            held = False
+            held_since = None
+            while self._hover_running and self._active():
+                self._nav_stamp = time.monotonic()
+                if not self._flight_ok():
+                    return
+                now = time.monotonic()
+                fix = self._fixes.get(HOVER_TAG_ID)
+                if fix and math.hypot(*fix[1]) <= HOVER_MAX_CORRECTION_M:
+                    settle.observe(fix[1], fix[2])
+                settled = self._settled(settle)  # must reset its timer on stale ticks too
+                if not settle.fresh(now):
+                    if now - (settle.last[1] if settle.last else lost_since) > HOVER_TAG_TIMEOUT_S:
+                        return self._abort(f"tag {HOVER_TAG_ID} lost or not in view")
+                    time.sleep(TICK_S)
+                    continue
+                self._steer_to_tag()
+                errors.append((now, math.hypot(*settle.last[0])))
+                while len(errors) > 1 and now - errors[0][0] > HOVER_WRONG_WAY_S:
+                    first = errors.popleft()
+                    if errors[-1][1] - first[1] > HOVER_WRONG_WAY_M:
+                        return self._abort("tag error grew while steering - check camera geometry")
+                if settled:
+                    if not held:
+                        held = True
+                        held_since = held_since or now
+                        self._status(f"hover settled over tag {HOVER_TAG_ID}")
+                elif held and not settle.centered:
+                    held, centering_since = False, now
+                elif not held and now - centering_since > CENTER_S:
+                    return self._abort(f"never settled over tag {HOVER_TAG_ID} ({settle.why})")
+                self._state("hover settled" if held else f"hover: {settle.why}")
+                if self.hover_s and held_since and now - held_since >= self.hover_s:
+                    return self.land()
+                self.ctx.bus.emit("stability_error", f"{math.hypot(*settle.last[0]) * 100:.0f} cm")
+                time.sleep(TICK_S)
+        except Exception as exc:
+            self._abort(f"hover test crashed: {exc}")
+
+    def _wait_hover(self, ready, timeout):
+        deadline = time.monotonic() + timeout
+        while self._hover_running and self._active():
+            self._nav_stamp = time.monotonic()
+            if not self._flight_ok(climbing=True) or time.monotonic() > deadline:
+                return False
+            if ready():
+                return True
+            self._steer_to_tag()
+            time.sleep(TICK_S)
+        return False
+
+    def _steer_to_tag(self):
+        fix = self._fixes.get(HOVER_TAG_ID)
+        if not self._active() or not fix or not 0 <= time.monotonic() - fix[2] <= VISION_AGE_S or math.hypot(*fix[1]) > HOVER_MAX_CORRECTION_M:
+            return False
+        self._carrot_to_speed((fix[0][0] + self._hover_offset[0], fix[0][1] + self._hover_offset[1]), HOVER_SPEED_MS)
+        c = self.ctx
+        dn, de = self._carrot[0] - c.get("current_x"), self._carrot[1] - c.get("current_y")
+        k = min(1.0, HOVER_LEASH_M / max(math.hypot(dn, de), 1e-9))
+        if k < 1.0:
+            self._carrot = (c.get("current_x") + dn * k, c.get("current_y") + de * k)
+            c.set("setpoint_x", self._carrot[0])
+            c.set("setpoint_y", self._carrot[1])
+        return True
+
+    def _preflight(self):
+        why = self._telemetry_error()
+        if why:
+            return why
+        if self.ctx.get("current_armed"):
+            return None
+        if max(abs(self.ctx.get("current_roll")), abs(self.ctx.get("current_pitch"))) > math.radians(GROUND_TILT_DEG):
+            return "ground attitude outside tested envelope"
+        if abs(self.ctx.get("current_vz")) > GROUND_VZ_MAX_MS:
+            return "height estimate is drifting while on the ground"
+        return None
+
+    def _begin_flight(self):
+        self._offboard_seen = True
+        self._navigation_started = True
+        self._nav_stamp = time.monotonic()
+        # retain the reset counter captured before arming/prestream
+
+    def _at_height(self):
+        pass  # resets are monitored from the initial stream, including the climb
+
+    def _flight_ok(self, climbing=False):
+        return self._active() and self._watchdog(self._token())
+
+    def _tilted(self):
+        return max(abs(self.ctx.get("current_roll")), abs(self.ctx.get("current_pitch"))) > math.radians(TILT_LIMIT_DEG)
+
+    def _settled(self, settle):
+        c = self.ctx
+        if self._telemetry_error() or not c.get("position_valid"):
+            settle.since = None
+            return False
+        return settle.check(time.monotonic(), (c.get("current_vx"), c.get("current_vy")), c.get("current_rates"),
+                            c.get("current_roll"), c.get("current_pitch"), c.get("current_heading"),
+                            self._hover_offset if self._hover_running else (0.0, 0.0))
+
+    def _on_ground(self):
+        return self._fresh("landed") and self.ctx.get("landed") is True
+
+    def _airborne(self):
+        return self._fresh("landed") and self.ctx.get("landed") is False and self.ctx.get("current_armed")
+
+    def _carrot_to_speed(self, target, speed):
+        if not self._active():
+            return
+        step = speed * TICK_S
+        dn, de = target[0] - self._carrot[0], target[1] - self._carrot[1]
+        distance = math.hypot(dn, de)
+        self._carrot = tuple(target) if distance <= step else (self._carrot[0] + dn / distance * step, self._carrot[1] + de / distance * step)
+        self.ctx.set("setpoint_x", self._carrot[0])
+        self.ctx.set("setpoint_y", self._carrot[1])
+
     def _route_loop(self):
         try:
             self._fly_route()
-        except Exception as exc:        # a bug mid-air has to end in a landing, not a frozen setpoint
-            log.warning(f"route crashed ({type(exc).__name__}: {exc}) - landing")
-            self.land()
-        self.ctx.set("route_running", False)
-        self._state("idle")
+        except Exception as exc:
+            self._abort(f"route crashed: {exc}")
+        if self._active():
+            self.ctx.set("route_running", False)
+            self._state("idle")
 
     def _fly_route(self):
         c = self.ctx
         self._seen, self._blind = set(), 0
         self._led("black")
         self._state("offboard")
-
-        # 1. stream setpoints, arm, then offboard once optical flow is awake
-        was_armed = c.get("current_armed")
-        if not was_armed:
-            if not self.arm():
-                log.warning("PX4 never armed - route not started")
-                self.stop()
-                return
-        if not self.offboard_mode():
-            log.warning("PX4 never went offboard - route not started")
-            if not was_armed:
-                self.dexi.disarm()
-            self.stop()
-            return
-
-        # 2. climb straight up, nose held where it was placed
+        was_armed, ground = c.get("current_armed"), self._on_ground()
+        if was_armed and not ground and not self._airborne():
+            self._status("route refused: airborne state unknown")
+            return self.stop()
+        if not self.arm() or not self.offboard_mode() or not self._active():
+            return self._abort("route startup failed") if self._active() else None
+        self._begin_flight()
         yaw = c.get("current_heading")
         self.map = RouteMap(c.get("current_x"), c.get("current_y"), yaw)
+        self._flight_origin = (c.get("current_x"), c.get("current_y"), yaw)
         self._carrot = (c.get("current_x"), c.get("current_y"))
-        self._ground_z = None if was_armed else c.get("current_z")
-        climb_z = c.get("current_z") - (0.0 if was_armed else self.climb_m)
+        airborne = was_armed and not ground
+        self._ground_z = None if airborne else c.get("current_z")
+        climb_z = c.get("current_z") - (0 if airborne else self.climb_m)
         c.set("setpoint_z", climb_z)
         c.set("setpoint_heading", yaw)
         self._state("climb")
-        if not self._wait(lambda: abs(c.get("current_z") - climb_z) < 0.15, CLIMB_WAIT_S):
-            return self._abort("never reached hover height")
-        log.info(f"hovering at z {climb_z:.2f}, heading {math.degrees(yaw):.0f} deg - route start")
-
-        # 3. the tags, in order (5.3.6)
+        if not self._wait(lambda: abs(c.get("current_z") - climb_z) < 0.15 and abs(c.get("current_vz")) < TAKEOFF_VZ_MS, CLIMB_WAIT_S):
+            return c.get("route_running") and self._abort("never reached hover height")
         for tag_id in ROUTE_ORDER:
             if not self._fly_to_tag(tag_id):
-                if c.get("route_running"):
-                    self._abort(f"lost at tag {tag_id}")
-                return
-
-        # 4. magenta is lit - land hands-off (PX4 land holds xy on optical flow)
+                return c.get("route_running") and self._abort(f"lost at tag {tag_id}")
         self._state("land")
-        time.sleep(LAND_LED_S)
-        log.info("route complete - landing on ID 6")
-        self.land()
+        if self._wait(lambda: False, LAND_LED_S):
+            return
+        if self._active() and c.get("route_running"):
+            self.land()
 
     def _fly_to_tag(self, tag_id):
-        """SEEK -> (SEARCH) -> CENTER one tag. False = give up (caller lands)."""
-        route_map = self.map
         self._state(f"seek {tag_id}")
+        started = time.monotonic()
+        departure = (self.ctx.get("current_x"), self.ctx.get("current_y"))
         parked_at = None
         while tag_id not in self._seen:
-            if not self._tick():
+            if not self._tick() or time.monotonic() - started > TRANSIT_TIMEOUT_S or self._dist(departure) > MAX_SEGMENT_M:
                 return False
-            target = route_map.target(tag_id)
+            target = self.map.target(tag_id)
             self._carrot_to(target)
             if self._carrot == target and self._dist(target) < CENTER_TOL_M:
-                parked_at = parked_at or time.time()
-                if time.time() - parked_at > SEARCH_WAIT_S:
+                parked_at = parked_at or time.monotonic()
+                if time.monotonic() - parked_at > SEARCH_WAIT_S:
                     break
             else:
                 parked_at = None
-
         if tag_id not in self._seen and not self._search(tag_id):
-            if not self.ctx.get("route_running"):
-                return False
-            if self._blind >= MAX_BLIND_TAGS or not route_map.confirmed:
-                return False
-            self._blind += 1
-            log.warning(f"tag {tag_id} never seen - passing it on the map's prediction")
-            self._checkpoint(tag_id)
-            return True
-
-        self._checkpoint(tag_id)
-        self._state(f"center {tag_id}")
-        started = time.time()
+            return False
+        self._settle = settle = Settle(self.ctx.get("setpoint_heading"))
+        started = time.monotonic()
         while self._tick():
-            target = route_map.target(tag_id)
-            self._carrot_to(target)
-            if route_map.has_fix(tag_id) and self._dist(target) < CENTER_TOL_M:
+            fix = self._fixes.get(tag_id)
+            if fix:
+                settle.observe(fix[1], fix[2])
+            self._carrot_to(self.map.target(tag_id))
+            if self._settled(settle):
+                self._checkpoint(tag_id)
                 return True
-            if time.time() - started > CENTER_TIMEOUT_S:
-                log.info(f"tag {tag_id}: centre timed out, LED is on - moving on")
-                return True
+            self._state(f"center {tag_id}: {settle.why}")
+            if time.monotonic() - started > CENTER_S or self._dist(departure) > MAX_SEGMENT_M:
+                return False
         return False
 
     def _search(self, tag_id):
-        """Box around where the tag should be: right, left, back, forward."""
-        route_map = self.map
         self._state(f"search {tag_id}")
-        log.info(f"tag {tag_id} not under the prediction - searching")
+        deadline = time.monotonic() + SEARCH_TIMEOUT_S
+        base, (ax, ay) = self.map.target(tag_id), self.map.axis
         for along, side in ((0, 1), (0, -1), (-1, 0), (1, 0)):
             held_since = None
+            corner = (base[0] + SEARCH_STEP_M * (along * ax - side * ay), base[1] + SEARCH_STEP_M * (along * ay + side * ax))
             while tag_id not in self._seen:
-                if not self._tick():
+                if not self._tick() or time.monotonic() > deadline:
                     return False
-                base = route_map.target(tag_id)
-                ax, ay = route_map.axis
-                corner = (base[0] + SEARCH_STEP_M * (along * ax - side * ay),
-                          base[1] + SEARCH_STEP_M * (along * ay + side * ax))
                 self._carrot_to(corner)
-                if self._carrot != corner:
-                    continue
-                held_since = held_since or time.time()
-                if time.time() - held_since > SEARCH_HOLD_S:
-                    break
+                if self._carrot == corner:
+                    held_since = held_since or time.monotonic()
+                    if time.monotonic() - held_since > SEARCH_HOLD_S:
+                        break
             if tag_id in self._seen:
                 return True
         return False
 
     def _tick(self):
-        """One route step. False = stop steering (stopped, or aborted into a landing)."""
         time.sleep(TICK_S)
-        c = self.ctx
-        if not c.get("route_running"):
+        self._nav_stamp = time.monotonic()
+        if not self._active() or not self.ctx.get("route_running") or not self._flight_ok():
             return False
-        if time.time() - c.get("pos_stamp") > POS_STALE_S:
-            return self._abort("position went stale")
-        along, side = self.map.along_side(c.get("current_x"), c.get("current_y"))
-        if abs(side) > MAX_LATERAL_M:
-            return self._abort(f"{side:.2f} m off the route line")
-        if along > ROUTE_ORDER[-1] * TAG_SPACING_M + 1.0 or along < -(HELIPAD_TO_TAG0_M + 1.0):
-            return self._abort(f"{along:.2f} m along the route - outside the field")
+        if self._flight_origin is not None:
+            n, e, yaw = self._flight_origin
+            dn, de = self.ctx.get("current_x") - n, self.ctx.get("current_y") - e
+            along, side = dn * math.cos(yaw) + de * math.sin(yaw), -dn * math.sin(yaw) + de * math.cos(yaw)
+            if abs(side) > MAX_LATERAL_M or not -0.5 <= along <= HELIPAD_TO_TAG0_M + ROUTE_ORDER[-1] * TAG_SPACING_M + 0.5:
+                return self._abort("outside fixed flight envelope")
         return True
 
     def _abort(self, why):
-        log.warning(f"route abort: {why} - landing")
-        self.land()
+        if not self._active():
+            return False
+        log.warning(f"flight abort: {why}")
+        self.land() if self.ctx.get("current_armed") else self.stop()
+        self._status(why)
         return False
 
     def _carrot_to(self, target):
-        """Walk the setpoint toward target at SPEED_MS. PX4 alone would sprint at
-        MPC_XY_VEL_MAX the moment a far setpoint showed up."""
-        step = SPEED_MS * TICK_S
-        dn, de = target[0] - self._carrot[0], target[1] - self._carrot[1]
-        dist = math.hypot(dn, de)
-        self._carrot = target if dist <= step else (self._carrot[0] + dn / dist * step,
-                                                    self._carrot[1] + de / dist * step)
-        self.ctx.set("setpoint_x", self._carrot[0])
-        self.ctx.set("setpoint_y", self._carrot[1])
+        self._carrot_to_speed(target, SPEED_MS)
 
     def _dist(self, point):
         return math.hypot(point[0] - self.ctx.get("current_x"), point[1] - self.ctx.get("current_y"))
 
     def _altitude(self):
-        """Camera height above the floor tags. Rangefinder first; local z is
-        relative to the helipad top, so fall back to that plus the tower."""
-        dist_bottom = self.ctx.get("current_dist_bottom")
-        if dist_bottom and dist_bottom > 0.1:
-            return dist_bottom
-        return -self.ctx.get("current_z") + TOWER_H_M
+        return self._altitude_src()[0]
+
+    def _altitude_src(self):
+        for sample, name in ((self._range, "range"), (self._tag_alt, "tag")):
+            if sample and 0 <= time.monotonic() - sample[1] < RANGE_AGE_S:
+                return sample[0], name
+        if self._floor_z is not None:
+            return self._floor_z - self.ctx.get("current_z") + TOWER_H_M, "z-start"
+        return 0.0, "unknown"
 
     def _checkpoint(self, tag_id):
-        color = ROUTE_COLOR_BY_ID[tag_id]
-        self._led(color)
+        self._led(ROUTE_COLOR_BY_ID[tag_id])
         if self.route is not None:
             self.route.advance(tag_id)
             self.ctx.bus.emit("route_next_id", self.route.next_id)
-        log.info(f"checkpoint ID {tag_id} -> {color}")
+        log.info(f"checkpoint ID {tag_id}")
 
     def _led(self, color):
         if self.flash is not None:
             self.flash.set_external("routeState", color)
 
     def _state(self, text):
+        if text.split(":")[0] != self.ctx.bus.last.get("route_state", "").split(":")[0]:
+            log.info(f"state: {text}")
         self.ctx.bus.emit("route_state", text)
 
     def _status(self, text):
         log.info(text)
         self.ctx.bus.emit("ro_command", text)
 
-    def _wait_for(self, is_ready, timeout, failure):
-        deadline = time.time() + timeout
-        while not is_ready():
-            if time.time() > deadline:
+    def _wait_for(self, is_ready, timeout, failure, generation=None):
+        generation = self._token() if generation is None else generation
+        deadline = time.monotonic() + timeout
+        while self._active(generation):
+            if is_ready():
+                return True
+            if time.monotonic() > deadline:
                 self._status(failure)
                 return False
-            time.sleep(0.05)
-        return True
+            time.sleep(0.02)
+        return False
 
     def _wait(self, is_ready, timeout):
-        deadline = time.time() + timeout
-        while not is_ready():
-            if time.time() > deadline or not self.ctx.get("route_running"):
+        deadline = time.monotonic() + timeout
+        while self._active() and self.ctx.get("route_running"):
+            self._nav_stamp = time.monotonic()
+            if not self._flight_ok(climbing=True):
+                return False
+            if is_ready():
+                return True
+            if time.monotonic() > deadline:
                 return False
             time.sleep(TICK_S)
-        return True
+        return False
 
-    # -- helpers -------------------------------------------------------
     def _init_setpoints(self):
         for axis in ("x", "y", "z", "heading"):
             self.ctx.set(f"setpoint_{axis}", self.ctx.get(f"current_{axis}"))
 
-    def _pause_manager(self, paused):
-        # The stock DEXI manager owns these same setpoint topics. Pause it while
-        # this route owns them, or two valid controllers can fight each other.
-        for _ in range(3):
-            self.ros.publish(*PAUSE_MANAGER, {"data": bool(paused)})
-            time.sleep(0.05)
-
     def stop(self):
-        self._control_running = False
-        self._pause_manager(False)
-        self.ctx.bus.emit("ro_control", "stopped")
-        self.ctx.set("route_running", False)
+        if self._active():
+            self._cancel()
+
+    def calibrate_level(self):
+        with self._command_lock:
+            if self._telemetry_error() or self.ctx.get("current_armed") or self._control_running:
+                self._status("level calibration refused - fresh disarmed telemetry required")
+                return False
+            self.dexi.calibrate_level()
+        self._status("level calibration sent - don't touch the drone for 10 s")
+        return True
+
+    def kill(self):
+        with self._command_lock:
+            self._cancel()
+            self.dexi.kill()
+        self._status("force disarm sent")

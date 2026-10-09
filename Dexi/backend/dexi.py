@@ -22,6 +22,7 @@ CMD_ARM_DISARM = 400
 CMD_NAV_TAKEOFF = 22
 CMD_NAV_LAND = 21
 CMD_DO_SET_MODE = 176
+CMD_PREFLIGHT_CALIBRATION = 241   # param5 = 2: level horizon (Commander.cpp "board offset calibration")
 FORCE_DISARM = 21196    # PX4 magic param2: disarm even in the air. motors stop dead, drone drops
 
 
@@ -63,16 +64,16 @@ class Dexi:
         _post(self.pi_url, {"cmd": "gpio", "pin": int(pin), "state": bool(state)})
 
     # -- PX4 (`arm` / `disarm` / `land` nodes, `ros2-publish`) -----------
-    def vehicle_command(self, command, **params):
+    def vehicle_command(self, command, copies=3, **params):
         log.debug(f"vehicle_command(cmd={command}, {params})  -> rosbridge "
              f"publish {VEHICLE_COMMAND_TOPIC}")
         # rosbridge sits one discovery hop above PX4; repeat action commands so
         # the first packet cannot disappear while that publisher comes up.
-        for confirmation in range(3):
+        for confirmation in range(copies):
             msg = vehicle_command(command, **params)
             msg["confirmation"] = confirmation
             self.ros.publish(VEHICLE_COMMAND_TOPIC, VEHICLE_COMMAND_TYPE, msg)
-            if confirmation < 2:
+            if confirmation < copies - 1:
                 time.sleep(0.05)
 
     def arm(self):
@@ -86,6 +87,10 @@ class Dexi:
 
     def kill(self):
         self.vehicle_command(CMD_ARM_DISARM, param1=0, param2=FORCE_DISARM)
+
+    def calibrate_level(self):
+        # once: a repeat lands mid-calibration and PX4 answers "temporarily rejected"
+        self.vehicle_command(CMD_PREFLIGHT_CALIBRATION, copies=1, param5=2)
 
     def set_mode(self, base_mode, custom_mode, sub_mode=0):
         self.vehicle_command(CMD_DO_SET_MODE, param1=base_mode, param2=custom_mode,
