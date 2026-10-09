@@ -2,4 +2,4 @@ __pycache__/
 *.pyc
 log.txt
 .venv/
-
+flight_logs/
