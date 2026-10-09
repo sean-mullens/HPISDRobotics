@@ -90,10 +90,13 @@ assert servo_control("1", "130")["serviceRequest"] == {"pin": 1, "angle": 130}
 # the AVR's write-gpio nodes carry boardtype "computekit", not the DEXI-5's "dexi5"
 assert write_gpio("15", "true")["serviceRequest"] == {"pin": 15, "state": True,
                                                       "board": "computekit"}
-assert vehicle_command(400, param1=1, param2=0) == {"command": 400, "param1": 1.0, "param2": 0.0}
+command = vehicle_command(400, param1=1, param2=0)
+assert command["command"] == 400 and command["param1"] == 1 and command["param2"] == 0
+assert command["from_external"] and command["target_system"] == 1 and command["timestamp"] > 0
 
 # -- Dexi routing: AVR_PI_URL sends LED/GPIO/servo to the Pi agent ---------
 sent = []
+real_post = dexi_mod._post
 dexi_mod._post = lambda base, payload: sent.append((base, payload))
 d = Dexi(FakeRos())
 d.pi_url = "http://192.168.4.1:8088"
@@ -135,6 +138,9 @@ in_page = set(re.findall(r"act\('([a-z0-9_]+)'", page))
 in_code = set(dash.handlers)
 assert not in_page - in_code, f"dashboard buttons with no handler: {sorted(in_page - in_code)}"
 assert not in_code - in_page, f"handlers with no dashboard button: {sorted(in_code - in_page)}"
+for name in ("atl_arm", "atl_takeoff", "atl_disarm", "ro_hb", "ro_loop", "ro_arm", "ro_move", "ro_run_route", "ck_gpio_high", "laser_on"):
+    with __import__("unittest").TestCase().assertRaises(PermissionError):
+        dash.handlers[name](None)
 
 # -- 2026 game_config: route/Hangar tag -> LED colour map -----------------
 assert ROUTE_COLOR_BY_ID == {0: "yellow", 1: "red", 2: "green", 3: "blue",
@@ -197,10 +203,11 @@ assert threshold({}) is None
 d = FakeDexi()
 pusher = ContainerPusher(ctx(), d, FakeRos())
 pusher.set_extended(True)
-pusher.set_extended(True)                   # repeat -> "onChange" swallows it
+pusher.set_extended(True)                   # explicit buttons retry; RC remains debounced
 pusher.set_extended(False)
 ports = pusher.ctx.get("container_servo_pin_numbers")
 assert d.calls == [("servo", ports[0], 130), ("servo", ports[1], 130),
+                   ("servo", ports[0], 130), ("servo", ports[1], 130),
                    ("servo", ports[0], 45), ("servo", ports[1], 45)], d.calls
 
 # -- compute kit bring-up: KY-008 pulse loop toggles and stops ------------
@@ -289,33 +296,99 @@ r.subs["/detections"]({"detections": [{"id": 1}]})
 assert d.calls[-1] == ("led", "red"), d.calls
 avr.stop()
 
-# -- px4 raw offboard: relative move math ------------------------------
-r = FakeRos()
-off = PX4RawOffboard(ctx(), FakeDexi(), r)
-off.ctx.set("current_x", 10.0)
-off.ctx.set("current_y", 5.0)
-off.ctx.set("current_heading", 0.0)
-off.move("forward")
-assert round(off.ctx.get("setpoint_x"), 3) == 11.0
-assert round(off.ctx.get("setpoint_y"), 3) == 5.0
-off.ctx.set("current_z", 0.0)
-off.move("up")
-assert off.ctx.get("setpoint_z") == -1.0
+# -- legacy AVR flight must fail closed, even with AVR_ALL enabled ------
+for enabled in ("0", "1"):
+    os.environ["AVR_ALL"] = enabled
+    d, r = FakeDexi(), FakeRos()
+    off = PX4RawOffboard(ctx(), d, r, RouteProgress())
+    for action in (off.arm, off.offboard_mode, off.takeoff, off.start_heartbeat,
+                   off.start_control_loop, off.run_route, lambda: off.move("forward")):
+        try:
+            action()
+        except PermissionError:
+            pass
+        else:
+            raise AssertionError("unsupervised AVR flight must be refused")
+    assert not d.calls and not r.published
+    off._running = {"heartbeat": True, "setpoints": True}
+    off.ctx.set("route_running", True)
+    off.land()
+    assert d.calls == [("land",)]
+    assert not any(off._running.values()) and not off.ctx.get("route_running")
+os.environ.pop("AVR_ALL", None)
 
-# -- px4 raw offboard: run_route drives RouteProgress + lands on completion --
-import flows.px4_raw_offboard as offboard_mod  # noqa: E402
+# -- actuator delivery: failures reach the caller; servo state stays unknown until sent --
+from unittest.mock import Mock, patch
+with patch.object(dexi_mod.urllib.request, "urlopen", side_effect=OSError("offline")):
+    try:
+        real_post("http://not-used", {"cmd": "led"})
+        raise AssertionError("failed Pi POST must raise")
+    except RuntimeError:
+        pass
+response = Mock(status=200)
+response.read.return_value = b""
+with patch.object(dexi_mod.urllib.request, "urlopen", return_value=response):
+    real_post("http://not-used", {"cmd": "led"})
+response.close.assert_called_once()
 
-offboard_mod.CHECKPOINT_TIMEOUT_S = 0.05   # ponytail: shrink the dwell just for this test
-d = FakeDexi()
-route = RouteProgress()
-off = PX4RawOffboard(ctx(), d, FakeRos(), route)
-off.run_route()
-for tag_id in range(7):
-    time.sleep(0.02)
-    route.advance(tag_id)
-time.sleep(0.3)
-assert route.done, route.next_id
-assert ("land",) in d.calls, d.calls
-assert off.ctx.get("route_running") is False
+servo_dexi = Mock()
+pusher = ContainerPusher(ctx(), servo_dexi, Mock())
+assert pusher.ctx.get("previous_aux_state") is None
+pusher.set_extended(False)
+pusher.set_extended(False)
+assert servo_dexi.servo.call_count == 4, "initial and repeated Retract must send both ports"
+servo_dexi.servo.side_effect = [None, OSError("second servo failed")]
+try:
+    pusher.set_extended(True)
+    raise AssertionError("partial servo failure must raise")
+except OSError:
+    pass
+assert pusher.ctx.get("previous_aux_state") is None
+servo_dexi.servo.side_effect = None
+pusher.set_extended(True)
+assert pusher.ctx.get("previous_aux_state") is True
+before = servo_dexi.servo.call_count
+pusher._on_rc({"aux6": 0.1})
+assert servo_dexi.servo.call_count == before, "only RC repeats debounce"
+
+led_dexi = Mock()
+flash = FlashLedController(ctx(), led_dexi)
+led_dexi.led_color.side_effect = OSError("ring disconnected")
+try:
+    flash.set_external("aprilTagState", "red")
+    raise AssertionError("LED failure must raise")
+except OSError:
+    pass
+assert "failed" in flash.delivery_error()
+led_dexi.led_color.side_effect = None
+flash.set_external("aprilTagState", "red")
+assert not flash.delivery_error()
+before = led_dexi.led_color.call_count
+flash.set_external("aprilTagState", "red")
+assert led_dexi.led_color.call_count == before, "repeat camera frames do not flood HTTP"
+flash._delivered_at -= 4
+assert "stale" in flash.delivery_error()
+
+# -- a callback's blocking service call cannot hang the ROS reactor ---------
+# roslibpy calls handlers on its reactor; blocking actuator calls need that same
+# thread, so a scanner/RC handler driving an LED or servo used to park it forever.
+import threading
+from types import SimpleNamespace
+from unittest.mock import patch
+from twisted.internet import reactor, threads
+import rosbridge
+threading.Thread(target=reactor.run, kwargs={"installSignalHandlers": False}, daemon=True).start()
+while not reactor.running:
+    time.sleep(.01)
+bridge = rosbridge.RosBridge.__new__(rosbridge.RosBridge)
+bridge._client, bridge._lock, bridge._topics, bridge._type_cache = SimpleNamespace(is_connected=True), threading.Lock(), {}, {}
+wired, done = [], threading.Event()
+topic = SimpleNamespace(subscribe=wired.append)
+with patch.object(rosbridge.roslibpy, "Topic", lambda *args, **kwargs: topic):
+    bridge.subscribe("/apriltag_detections", lambda payload: done.set() if threads.blockingCallFromThread(reactor, lambda: True) else None,
+                     message_type="apriltag_msgs/msg/AprilTagDetectionArray")
+reactor.callFromThread(wired[0], {"detections": []})
+assert done.wait(2), "subscription callback hung the ROS reactor"
+reactor.callFromThread(reactor.stop)
 
 print("PASS: all self-checks")
