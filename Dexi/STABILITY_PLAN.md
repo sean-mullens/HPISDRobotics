@@ -2,23 +2,32 @@
 
 Priority: hold a fixed visual target before attempting the autonomous route. Make this a backend behavior using the camera and PX4 telemetry already available. Leave flight-controller parameters alone unless flight logs later show a sensor or airframe fault.
 
-Implementation (2026-10-03): `backend/flows/px4_raw_offboard.py` is the single
-flight controller used by the dashboard. It streams PX4 position setpoints at
-20 Hz, pauses the stock DEXI manager while active, accepts odometry/control-mode
-fallbacks present on this aircraft, and continuously corrects hover drift over
-AprilTag 0 (`HOVER_TAG_ID`). There is no second HTTP flight owner or authorization layer.
-In-flight checks (all in that file, `STABILITY CHECKS` block): tilt > 20° lands;
-stale position lands; after the climb, an invalid estimate or estimator reset
-lands; leaving Offboard without a land command stops autonomy (pilot has it);
-climb completes only at height with vertical speed < 0.1 m/s; a tag counts
-only after the `Settle` gate (error ≤ 0.10 m with 0.15 m hysteresis, camera and
-PX4 speed < 0.10 m/s, yaw within 5°, rates < 8°/s) holds for 1 s; no settle in
-15 s lands, never skips; unseen tags never count; land is confirmed by PX4
-leaving Offboard then disarming; dashboard disarm needs the arming height.
-Not ported: capture-time pose interpolation, calibrated-camera geometry, the
-velocity/NaN setpoint contract (rosbridge can't carry NaN), and the config
-validation flags that blocked flight.
-Offline flight-path checks live in `backend/test_dexi.py`; see README for bring-up.
+Implementation (updated 2026-10-08 after the autonomous review): `backend/flows/px4_raw_offboard.py`
+is the single flight controller used by the dashboard. It streams PX4 position
+setpoints at 20 Hz through laptop rosbridge and continuously corrects hover drift
+over AprilTag 0 (`HOVER_TAG_ID`). The stock DEXI manager is **not** paused: it must
+be stopped, and the bridge refuses flight while any other node publishes on either
+Offboard input topic or another rosbridge client is connected.
+
+Every publication rechecks fresh coherent odometry (NED frames, finite fields, one
+reset counter), fresh armed/mode/landed/health samples, ROS clock alignment and
+ownership, tilt > 20°, estimator resets from the start of the stream (the climb
+included), LED delivery and a stalled navigation worker; any failure lands.
+Leaving Offboard stops autonomy without a land command (pilot has it). Kill/Land/
+Stop invalidate a flight generation so no pending arm or mode request survives.
+A tag counts only after the `Settle` gate (error ≤ 0.10 m with 0.15 m hysteresis,
+camera and PX4 speed < 0.10 m/s, yaw within 5°, rates < 8°/s) holds for 1 s of
+continuous fresh frames; no settle in 15 s lands, never skips; unseen tags never
+count; transit and search have time and distance deadlines. Land is confirmed
+only by fresh land-mode telemetry, then landed plus disarmed.
+
+Done since the earlier note: capture-time pose interpolation (yaw wrap, reset
+rejection), calibrated corner-ray projection with capture-time roll/pitch/yaw,
+whole-fix map rejection, source-time freshness with replay rejection.
+Still open: the velocity/NaN setpoint contract (rosbridge can't carry NaN; the
+controller uses XYZ position), a dedicated launch tag, and every SITL/hardware
+gate below. Offline checks: `backend/test_dexi.py` (including the closed-loop
+sim) and `pi/test_pi.py`.
 
 The course markers are **AprilTags**, not generic QR codes. The current detector already reads their IDs and boxes. DroneBlocks identifies this DEXI-5's positioning as optical flow plus a downward range sensor; flow has no absolute XY reference. Its [AprilTag project](https://github.com/DroneBlocks/dexi_apriltag) reports PX4 local-position drift on a DEXI and demonstrates tag-relative hold. [Hardware reference](https://droneblocks.io/hardware/dexi-5/).
 
@@ -60,7 +69,7 @@ Configure maximum capture age and matching-sample skew from measured end-to-end 
 
 ## Expiring commands and backend loss
 
-Superseded: there is no Pi-side owner or lease. `px4_raw_offboard.py` lands on stale position (`POS_STALE_S`) or a lost launch tag; if the laptop link drops, PX4's Offboard-loss failsafe takes over.
+Superseded: there is no Pi-side owner or lease. `px4_raw_offboard.py` lands on stale telemetry (`POS_STALE_S`) or a lost launch tag. If the laptop link drops, PX4's Offboard-loss failsafe takes over **only if no other node keeps publishing the heartbeat** - which is why sole ownership is enforced, and why the failsafe action/timeout must be verified in SITL.
 
 If the Pi controller or its PX4 link fails, PX4's existing Offboard-loss response is the fallback. Read and verify the current action/timeout and test controller termination and link loss in simulation. No flight-parameter write is part of this plan. If the current fallback cannot meet the tested envelope, report the unmet prerequisite and block autonomous flight. A disconnected laptop cannot send a landing command.
 
@@ -88,13 +97,13 @@ The existing route starts about 1.5 m before tag 0 (`HELIPAD_TO_TAG0_M`). A stri
 
 ## Controller ownership and telemetry
 
-Only one Pi-side owner publishes `/fmu/in/offboard_control_mode` and `/fmu/in/trajectory_setpoint`. Reuse the stock manager if it supports the control contract and expiration behavior above; otherwise use one native ROS publisher and stop the competing manager before arming. Pausing setpoints alone is insufficient because its heartbeat can continue. Verify actual message ownership/flags, including after service restart and reconnection. The laptop sends supervisory requests to this owner. [DroneBlocks coexistence note](https://github.com/DroneBlocks/dexi_apriltag), [Offboard manager](https://github.com/DroneBlocks/dexi_offboard).
+Current architecture: the laptop's rosbridge node is the only allowed publisher, checked every 0.5 s through rosapi (single bridge client required). Original guidance: only one owner publishes `/fmu/in/offboard_control_mode` and `/fmu/in/trajectory_setpoint`. Reuse the stock manager if it supports the control contract and expiration behavior above; otherwise use one native ROS publisher and stop the competing manager before arming. Pausing setpoints alone is insufficient because its heartbeat can continue. Verify actual message ownership/flags, including after service restart and reconnection. The laptop sends supervisory requests to this owner. [DroneBlocks coexistence note](https://github.com/DroneBlocks/dexi_apriltag), [Offboard manager](https://github.com/DroneBlocks/dexi_offboard).
 
 For each hold, log at a modest rate: state, target tag ID, tag offset in metres, detection age, range/height, PX4 XY velocity, roll, pitch, yaw error, yaw rate, commanded XY velocity, and setpoint owner. The debug panel should show tag offset, “centered/settling/ready,” attitude, and the reason movement is blocked. Do not use a green “ready” merely because local position is finite. PX4 [Offboard mode](https://docs.px4.io/main/en/flight_modes/offboard) still requires a healthy stream and the estimate appropriate to the command type.
 
 ## Tests and pass gates
 
-Before the hardware checks below, pass both automated gates:
+Before the hardware checks below, pass both automated gates. Status 2026-10-08: the first is partly covered offline (fake-clock sim with lag, tilt, drift, delayed/noisy/dropped frames, hidden tag, camera backlog); the second has **not** been run.
 
 - **Deterministic closed-loop simulation:** model inertia, response lag, disturbances, actuator/speed limits, and independently drifting odometry. Feed delayed/noisy tag measurements at the observed camera rate. Sweep latency through and beyond the supported limit. Inject dropped/duplicated/out-of-order frames, missing range, unknown coordinate frames, yaw wraparound, estimator resets, long tag gaps, and independent vision/route-worker stalls. Assert bounded physical error/stopping distance, no false checkpoints, and correct recovery. Moving a printed tag alone cannot test these dynamics.
 - **PX4 SITL and transport:** inspect setpoint frames and NaNs after the full transport path; verify position-to-velocity transitions, mode/landing confirmation, and sole ownership. Terminate the laptop and Pi controller independently and break links. Confirm command expiration, configured PX4 fallback, and RC takeover. Reconnection must not resume expired commands or a cancelled route. Save reproducible scenarios and results.

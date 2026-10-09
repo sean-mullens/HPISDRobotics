@@ -153,49 +153,88 @@ geometry matching against the templates in `backend/vision/templates/`. Only
 the selected dashboard scan mode controls the LED.
 
 The optional PX4 flows are off by default because they can move the aircraft.
-Set `ENABLE_PX4 = True` only after verifying the vehicle, flight area, and
-emergency-stop procedure.
+Set `ENABLE_PX4 = True` only after the test gates in `STABILITY_PLAN.md`,
+a verified flight area and an emergency-stop procedure.
 
 ## Autonomous route (Phase 1)
 
 ### Flight and hover controls
 
-The dashboard uses one controller, `backend/flows/px4_raw_offboard.py`, over the
-working rosbridge connection. There is no flight token or authorization step.
-It accepts this DEXI's actual telemetry: `vehicle_odometry` supplies position
-when `vehicle_local_position` is silent, and `vehicle_control_mode` supplies the
-armed/Offboard state when `vehicle_status` is silent.
+**Not flight-ready.** The 2026-10-08 safety fixes pass offline mocks and a
+simulated closed loop only. Keep `ENABLE_PX4 = False` until the test gates in
+[`STABILITY_PLAN.md`](STABILITY_PLAN.md) pass with archived logs,
+then do a props-off check before any restrained flight.
 
-Prepare starts the 20 Hz setpoint stream, pauses the stock DEXI setpoint manager,
-and requests Offboard mode. Arm, Land and Disarm confirm state where the aircraft
-publishes it. Nudge moves 10 cm horizontally or 5 cm vertically. PX4 still owns
-its estimator, arming checks and Offboard-loss failsafe.
+The dashboard uses one controller, `backend/flows/px4_raw_offboard.py`, publishing
+through laptop rosbridge. With `ENABLE_PX4 = False` every flight action is refused
+at the controller and dashboard (HTTP 403); Kill, Land and Stop route stay live.
+
+What the controller requires before it streams, arms or enters Offboard:
+
+- **Fresh, coherent telemetry.** `vehicle_odometry` alone supplies pose, velocity,
+  attitude and the reset counter; NED frames only, every field finite. Armed/mode,
+  landed state and every estimator-health flag need their own fresh samples.
+  Samples carry PX4's source time mapped onto the laptop clock: replayed or old
+  messages are never restamped as fresh (requires `UXRCE_DDS_SYNCT=1`). Pose expires
+  after 1.0 s; the 2 Hz status/control-mode/failsafe topics and 1 Hz land detector
+  after 1.5 s, so one lost packet doesn't land a healthy flight.
+- **`vehicle_status` and `vehicle_land_detected` must actually arrive.** The
+  2026-10-03 live diagnostic on this drone received only `vehicle_odometry`,
+  `failsafe_flags` and `vehicle_control_mode`. Until both arrive, Arm, Hover and Fly
+  route refuse ("landed state stale") and Land is never reported as confirmed. A
+  `px4_msgs` build on the Pi that doesn't match the PX4 firmware is a likely cause
+  (unverified). Rerun `.venv/bin/python backend/test_dexi.py` and clear its BLOCK lines.
+- **Sole ownership.** The laptop's rosbridge must be the only publisher on
+  `/fmu/in/offboard_control_mode` and `/fmu/in/trajectory_setpoint`, and the only
+  rosbridge client. **Stop the stock DEXI offboard manager before flying**: pausing
+  its setpoints leaves its heartbeat running, which keeps Offboard alive after the
+  laptop is gone. The dashboard never pauses, resumes or kills it for you.
+- **Camera calibration.** `/cam0/camera_info` must match the processed frame size.
+  Tag corners are projected through the calibrated rays using the attitude at
+  capture time, so tilt is not mistaken for offset. Camera header stamps must be
+  real capture times.
+- **Pi LED delivery.** The route refuses to continue when the LED ring command fails.
+
+While streaming, every 20 Hz publication rechecks telemetry freshness, ownership,
+estimator resets, tilt and (during navigation) that the worker is still updating.
+Any failure lands; leaving Offboard on RC stops autonomy without sending Land.
+Kill, Land and Stop cancel every pending arm/mode request immediately. Land reports
+confirmed only on fresh land-mode telemetry, then touchdown plus disarm. Stop route
+lands; it never leaves an unattended hold.
 
 Hover test is one press: it arms, enters Offboard, climbs to the dashboard height,
-then continuously centers over AprilTag 0 (`HOVER_TAG_ID`). It lands if position
-becomes stale or the tag is lost. Start directly over tag 0 with AprilTag scan mode enabled.
-The camera overlay draws CMD (yellow: where the controller is pushing) and PX4 VEL
-(cyan: where PX4 says it is moving).
-The camera direction and field-of-view controls on the calibration panel apply to
-both hover centering and the autonomous route.
+then continuously centers over AprilTag 0 (`HOVER_TAG_ID`). It lands if telemetry
+goes stale or the tag is lost. Start directly over tag 0 with AprilTag scan mode
+enabled. Arm then Fly route on the pad still climbs first; if landed/airborne state
+is unknown the route is refused. The camera overlay draws CMD (yellow: where the
+controller is pushing) and PX4 VEL (cyan: where PX4 says it is moving).
+
+The route keeps two envelopes: within `MAX_LATERAL_M` of the tag-corrected line,
+and a takeoff-line envelope that no single tag fix can move (it widens by
+`ENVELOPE_GROWTH` per metre for optical-flow drift). Place the drone square to the
+tag line, within about 3°. Each transit/search has its own deadline and distance
+limit, and a map fix inconsistent in position, spacing or direction is rejected whole.
 
 Run `./setup.sh` while connected to DEXI Wi-Fi. It installs the hardware agent and
-rosbridge and disables the abandoned `dexi-flight.service`, preventing a second
-Offboard publisher. `./update.sh` copies later Pi-side changes and also keeps that
-service disabled. Neither command arms the aircraft or changes PX4 parameters.
+rosbridge (with every ROS overlay it sourced, checked for the PX4/camera message
+packages) and disables the abandoned `dexi-flight.service`. `./update.sh` copies
+later Pi-side changes. Neither command arms the aircraft or changes PX4 parameters.
 
-Run these checks:
+Offline checks (mocks only, never command the aircraft):
 
 ```sh
-.venv/bin/python backend/test_dexi.py --offline
+.venv/bin/python backend/test_dexi.py --offline   # laptop: dashboard, controller, transport, vision
+.venv/bin/python pi/test_pi.py                    # Pi code: drivers, HTTP agent, rosbridge launcher
 ```
 
-The test uses mocks and never commands the aircraft. It covers the dashboard
-wiring, arming and Offboard fallbacks, setpoint stream, stock-manager pause,
-nudge sizes, hover/tag centering, route drift correction and landing behavior.
+`backend/test_dexi.py` includes a closed-loop route on a fake clock:
+a lagged, tilting vehicle with a drifting estimator, delayed telemetry and
+setpoints, and late, noisy, dropped camera frames. It is a timing/geometry
+regression, not a substitute for PX4 SITL.
 
-On the Pi with ROS sourced, `python3 pi/test_flight_transport.py` checks native
-DDS serialization and reports the live topics. It sends no PX4 flight commands.
+On the Pi with ROS sourced, `python3 pi/test_pi.py --native` also checks native
+DDS serialization, the required inputs, their source ages, NED frames and camera
+calibration. It sends no PX4 flight commands.
 
 ### Flight recordings
 
@@ -275,7 +314,7 @@ fits the camera rotation, mirror, scale and delay that make that true:
    at the tag lands the drone with "camera direction wrong?".
 3. Props on, RC ready: hover test at 0.5-0.7 m for 30-60 s, land, rerun it. It
    has to print PASS, and the hover line should show p95 tag error under ~15 cm.
-   If it asks for `CAM_LAG_S`, set it in `px4_raw_offboard.py` and retest.
+   If it reports old camera frames, fix camera header stamps or ROS clock alignment (`UXRCE_DDS_SYNCT`) and retest.
 
 If `events.txt` shows `PX4 position telemetry: SILENT` or `ros link DOWN`, the
 Wi-Fi/rosbridge link stalled, and the camera usually stalls with it. The camera
