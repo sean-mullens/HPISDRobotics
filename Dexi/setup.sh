@@ -90,7 +90,13 @@ if [ "${#ROS_SETUP_FILES[@]}" -gt 0 ] && command -v ros2 >/dev/null && ros2 pkg 
             '[ "${1:-}" = "--check" ] && exit 0' \
             'exec ros2 launch rosbridge_server rosbridge_websocket_launch.xml'
     } | sudo tee "$ROOT/pi/run_rosbridge.sh" >/dev/null
-    sudo env -i HOME=/root PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin /bin/bash "$ROOT/pi/run_rosbridge.sh" --check
+    # a failed check leaves rosbridge down (flight fails closed) but still finishes the
+    # agent restart and old-owner removal below
+    if ! sudo env -i HOME=/root PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin /bin/bash "$ROOT/pi/run_rosbridge.sh" --check; then
+        echo "[setup] ERROR: rosbridge can't load px4_msgs/sensor_msgs from ${ROS_SETUP_FILES[*]} - not installing it" >&2
+        sudo systemctl disable --now dexi-rosbridge.service 2>/dev/null || true
+        sudo rm -f /etc/systemd/system/dexi-rosbridge.service
+    else
     sudo tee /etc/systemd/system/dexi-rosbridge.service >/dev/null <<EOF
 [Unit]
 Description=Dexi rosbridge websocket
@@ -107,6 +113,7 @@ User=root
 [Install]
 WantedBy=multi-user.target
 EOF
+    fi
 else
     echo "[setup] rosbridge is unavailable; camera and telemetry will stay offline"
 fi
