@@ -9,6 +9,7 @@ Flow variables preserved: led_caller_statuses, last_led_caller,
 active_led_caller_count, led_loop_state, led_flash_period_ms.
 """
 import threading
+import time
 
 MANUAL_PRIORITY = ["manual_red_state", "manual_green_state", "manual_blue_state",
                    "manual_yellow_state", "manual_orange_state", "manual_purple_state"]
@@ -25,7 +26,7 @@ class _FlashLoop(threading.Thread):
         super().__init__(daemon=True)
         self.owner = owner
         self._wake = threading.Event()
-        self._stop = threading.Event()
+        self._stopped = threading.Event()
         self._phase_on = False
 
     def kick(self):
@@ -33,23 +34,28 @@ class _FlashLoop(threading.Thread):
 
     def run(self):
         o = self.owner
-        while not self._stop.is_set():
+        while not self._stopped.is_set():
             if not o.ctx.get("led_loop_state"):
                 self._wake.wait(0.5)
                 self._wake.clear()
                 continue
-            color = o.pick_color()
-            if color == "black":
-                o._set_ring("black")
-                o.ctx.set("led_loop_state", False)
-                continue
-            self._phase_on = not self._phase_on
-            o._set_ring(color if self._phase_on else "black")
+            with o._lock:
+                if not o.ctx.get("led_loop_state"):
+                    continue
+                color = o.pick_color()
+                self._phase_on = not self._phase_on
+                try:
+                    o._set_ring(color if self._phase_on else "black")
+                except Exception:
+                    o.ctx.set("led_loop_state", False)
+                    continue
+                if color == "black":
+                    o.ctx.set("led_loop_state", False)
             self._wake.wait(max(1, o.period_ms()) / 1000.0)
             self._wake.clear()
 
     def stop(self):
-        self._stop.set()
+        self._stopped.set()
         self._wake.set()
 
 
@@ -61,6 +67,9 @@ class FlashLedController:
         self.ctx = ctx
         self.dexi = dexi
         self._lock = threading.RLock()
+        self._error = ""
+        self._route_interrupted = False
+        self._delivered_at = 0.0
         ctx.set("led_caller_statuses", {s: "black" for s in SOURCES})
         ctx.set("last_led_caller", "none")
         ctx.set("active_led_caller_count", 0)
@@ -76,6 +85,9 @@ class FlashLedController:
     # -- caller update ("loop activator" function node) ------------------
     def update(self, source, color):
         with self._lock:
+            if source == "routeState":
+                self._route_interrupted = False
+            previous_color = self.pick_color()
             statuses = self.ctx.get("led_caller_statuses")
             count = self.ctx.get("active_led_caller_count")
             prev = statuses.get(source, "black")
@@ -95,6 +107,8 @@ class FlashLedController:
             elif source == self.ctx.get("last_led_caller"):
                 self.ctx.set("last_led_caller", "none")
             self.ctx.set("led_caller_statuses", statuses)
+            if self.pick_color() != previous_color or self._error or not self._delivered_at:
+                self._set_ring(self.pick_color())
         # The blink loop emits flash_current_color once per phase, so it reads
         # "blue, off, blue, off" - useless as a headline. This is the colour
         # being signalled, independent of which half of the blink we're in.
@@ -110,6 +124,8 @@ class FlashLedController:
         with self._lock:
             statuses = self.ctx.get("led_caller_statuses")
             last = self.ctx.get("last_led_caller")
+            if statuses["routeState"] != "black":
+                return statuses["routeState"]
             if last in MANUAL_PRIORITY:
                 return statuses[last]
             for caller in SOURCES:
@@ -133,12 +149,16 @@ class FlashLedController:
 
     def set_period(self, ms):
         """ui_slider "LED Flash Period (ms)"."""
+        if not 10 <= int(ms) <= 1000:
+            raise ValueError("LED flash period must be 10..1000 ms")
         self.ctx.set("led_flash_period_ms", int(ms))
         self.ctx.bus.emit("flash_period", int(ms))
 
     def master_off(self):
         """ui_button "LED Loop Kill Switch"."""
         with self._lock:
+            if self.ctx.get("led_caller_statuses")["routeState"] != "black":
+                self._route_interrupted = True
             statuses = {s: "black" for s in SOURCES}
             self.ctx.set("led_caller_statuses", statuses)
             self.ctx.set("active_led_caller_count", 0)
@@ -160,9 +180,28 @@ class FlashLedController:
         self.ctx.set("led_loop_state", False)
         self._set_ring("black")
 
+    def delivery_error(self):
+        if self._route_interrupted:
+            return "route LED signal interrupted by manual off"
+        if self._error:
+            return self._error
+        if self.ctx.get("led_loop_state") and time.monotonic() - self._delivered_at > 3:
+            return "LED delivery stale"
+        return ""
+
     def _set_ring(self, color):
-        self.dexi.led_color(color)
-        self.ctx.bus.emit("flash_current_color", color if color != "black" else "-")
+        with self._lock:
+            try:
+                self.dexi.led_color(color)
+            except Exception as exc:
+                self._error = f"LED delivery failed: {exc}"
+                self.ctx.bus.emit("flash_status", self._error)
+                self.ctx.bus.emit("flash_current_color", "unknown")
+                raise
+            self._error = ""
+            self._delivered_at = time.monotonic()
+            self.ctx.bus.emit("flash_status", "command delivered; physical light unverified")
+            self.ctx.bus.emit("flash_current_color", color if color != "black" else "-")
 
     def stop(self):
         self._loop.stop()

@@ -10,6 +10,7 @@ Requests (POST /hw, JSON):
 import json
 import sys
 import traceback
+import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -23,6 +24,7 @@ log = get_logger("agent")
 
 log.debug("initialising hardware...")
 hw = LocalHardware()
+hardware_lock = threading.Lock()
 log.debug("hardware ready")
 
 
@@ -32,24 +34,34 @@ class Handler(BaseHTTPRequestHandler):
         if self.path != "/hw":
             log.debug(f"{peer} POST {self.path} -> 404 (only /hw)")
             self.send_response(404); self.end_headers(); return
-        n = int(self.headers.get("Content-Length", 0))
-        raw = self.rfile.read(n) or b"{}"
         try:
+            n = int(self.headers.get("Content-Length", 0))
+            if not 0 < n <= 4096:
+                raise ValueError("invalid body length")
+            self.connection.settimeout(2)
+            raw = self.rfile.read(n)
             body = json.loads(raw)
-        except ValueError:
-            log.debug(f"{peer} POST /hw bad JSON: {raw!r} -> 400")
+            if not isinstance(body, dict) or not isinstance(body.get("cmd"), str):
+                raise ValueError("object with command string required")
+            if body.get("cmd") == "gpio" and (type(body.get("pin")) is not int or type(body.get("state")) is not bool):
+                raise ValueError("GPIO pin/state type invalid")
+            if body.get("cmd") == "servo" and (type(body.get("pin")) is not int or type(body.get("angle")) is not int):
+                raise ValueError("servo pin/angle type invalid")
+        except (ValueError, TimeoutError):
+            log.debug(f"{peer} POST /hw bad request body -> 400")
             self.send_response(400); self.end_headers(); return
 
         cmd = body.get("cmd")
         log.debug(f"{peer} POST /hw {body}")
         try:
-            if cmd == "led":
-                hw.led_color(body.get("color", "black"))
-            elif cmd == "gpio":
-                hw.gpio(int(body["pin"]), bool(body["state"]))
-            else:
-                log.debug(f"{peer} unknown cmd {cmd!r} -> 400")
-                self.send_response(400); self.end_headers(); return
+            with hardware_lock:
+                if cmd == "led":
+                    hw.led_color(body.get("color", "black"))
+                elif cmd == "gpio":
+                    hw.gpio(body["pin"], body["state"])
+                else:
+                    log.debug(f"{peer} unknown cmd {cmd!r} -> 400")
+                    self.send_response(400); self.end_headers(); return
         except Exception as exc:            # one bad call must not kill the agent
             log.error(f"{peer} {body} -> ERROR {type(exc).__name__}: {exc}\n"
                  + traceback.format_exc())

@@ -34,11 +34,13 @@ class LocalHardware:
              f"GPIO_PINS={GPIO_PINS}  LED_PIN={LED_PIN}  LED_COUNT={LED_COUNT}")
         self._gpio = {}
         self._ring = self._make_ring()
-        log.debug(f"LED ring backend: {type(self._ring).__name__ if self._ring else 'NONE (LED commands are no-ops)'}")
+        log.debug(f"LED ring backend: {type(self._ring).__name__ if self._ring else 'NONE (LED commands fail)'}")
 
     # -- gpio --------------------------------------------------------------
     def gpio(self, pin, state):
-        bcm = GPIO_PINS.get(pin, pin)
+        if type(pin) is not int or pin not in GPIO_PINS or type(state) is not bool:
+            raise ValueError("configured GPIO pin and boolean state required")
+        bcm = GPIO_PINS[pin]
         dev = self._gpio.get(bcm)
         if dev is None:
             try:
@@ -49,16 +51,18 @@ class LocalHardware:
             except Exception as exc:
                 log.warning(f"gpio {pin} (BCM {bcm}) <- {state} FAILED to open: "
                      f"{type(exc).__name__}: {exc}\n" + traceback.format_exc())
-                return
+                raise RuntimeError(f"GPIO {pin} unavailable") from exc
         dev.value = 1 if state else 0
         log.info(f"gpio {pin} (BCM {bcm}) <- {state}  (dev.value now {dev.value})")
 
     # -- led ring --------------------------------------------------------
     def led_color(self, color):
-        rgb = COLORS.get(color, (0, 0, 0))
+        if color not in COLORS:
+            raise ValueError(f"unknown LED color: {color}")
+        rgb = COLORS[color]
         if self._ring is None:
             log.warning(f"led ring -> {color} {rgb} (NO DRIVER - nothing lit)")
-            return
+            raise RuntimeError("LED ring unavailable")
         try:
             self._ring.fill(rgb)
             self._ring.show()
@@ -66,6 +70,7 @@ class LocalHardware:
         except Exception as exc:
             log.warning(f"led ring -> {color} {rgb} FAILED: {type(exc).__name__}: {exc}\n"
                  + traceback.format_exc())
+            raise
 
     def _make_ring(self):
         try:                                      # Adafruit Blinka stack
