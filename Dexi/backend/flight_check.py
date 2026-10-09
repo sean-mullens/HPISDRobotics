@@ -6,7 +6,7 @@ A floor tag never moves, so for every sighting
 
 This fits that equation to the log: a 2x2 camera matrix A (should be identity -
 anything else means rotation / mirror / scale settings are wrong) and the
-camera delay tau (what CAM_LAG_S should be). Works on a props-off carry test
+residual camera delay tau (should be ~0: tag fixes already use the capture-time pose). Works on a props-off carry test
 (Prepare, then walk the drone around tag 0) or a real hover. A carry test is
 only good for direction: a disarmed PX4 under-reads and smooths velocity.
 
@@ -138,7 +138,7 @@ def check(d, flown=True):
         lines.append(f"FAIL PX4 pose is {-lag:.2f} s OLDER than the camera - telemetry is lagging; fix the link before flying")
     elif lag > 0.25:
         ok = False
-        lines.append(f"FAIL camera frames are {lag:.2f} s old - set CAM_LAG_S = {lag:.2f} in px4_raw_offboard.py")
+        lines.append(f"FAIL camera frames are {lag:.2f} s old vs their capture stamps - camera header stamps or ROS clock alignment are wrong")
     if rms > 0.10:
         ok = False
         lines.append(f"FAIL even the best fit wanders {rms * 100:.0f} cm - estimate is too noisy to hold a tag")
@@ -210,7 +210,7 @@ def selftest():
                     yaw=yaw[late])
 
     ok, lines = check(log(180, 0.4))
-    assert not ok and any("rotated" in line for line in lines) and any("CAM_LAG_S = 0.40" in line for line in lines), lines
+    assert not ok and any("rotated" in line for line in lines) and any("0.40 s old" in line for line in lines), lines
     ok, lines = check(log(0, 0.0, mirror=True))
     assert not ok and any("mirrored" in line for line in lines), lines
     ok, lines = check(log(0, 0.0, px4_lag=1.0))
