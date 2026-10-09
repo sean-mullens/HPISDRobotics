@@ -15,7 +15,7 @@ if ! grep -qi raspberry /proc/device-tree/model 2>/dev/null; then
     ssh "$PI_SSH" 'mkdir -p ~/Dexi/pi'
     rsync -az config.py setup.sh "$PI_SSH:~/Dexi/"
     rsync -az pi/*.py "$PI_SSH:~/Dexi/pi/"
-    ssh "$PI_SSH" 'rm -f ~/Dexi/pi/flight_owner.py ~/Dexi/pi/stability.py ~/Dexi/pi/run_flight.sh'
+    ssh "$PI_SSH" 'rm -f ~/Dexi/pi/flight_owner.py ~/Dexi/pi/stability.py ~/Dexi/pi/run_flight.sh ~/Dexi/pi/test_flight_transport.py ~/Dexi/pi/test_hardware_safety.py ~/Dexi/pi/test_setup.py'
     ssh -t "$PI_SSH" 'chmod +x ~/Dexi/setup.sh && ~/Dexi/setup.sh'
     echo "[setup] done - the Pi services start now and on every boot"
     exit 0
