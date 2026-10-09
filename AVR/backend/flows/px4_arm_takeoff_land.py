@@ -34,10 +34,14 @@ class PX4ArmTakeoffLand:
             self.ctx.bus.emit("atl_altitude", round(alt * 100) / 100)
 
     # -- entry points (arm / takeoff / land / disarm nodes) --------------
+    def _require_flight(self):
+        raise PermissionError("AVR flight disabled: fresh telemetry and flight supervision are unavailable")
+
     def arm(self):
-        self.dexi.arm()
+        self._require_flight()
 
     def takeoff(self):
+        self._require_flight()
         alt = self.ctx.get("drone_altitude")
         self.dexi.vehicle_command(
             CMD_NAV_TAKEOFF, param1=-1, param2=0, param3=0, param4=0,
@@ -50,4 +54,4 @@ class PX4ArmTakeoffLand:
         self.dexi.land()
 
     def disarm(self):
-        self.dexi.disarm()
+        self._require_flight()  # no trustworthy landed evidence; never guess

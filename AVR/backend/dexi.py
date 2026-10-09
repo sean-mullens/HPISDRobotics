@@ -72,7 +72,10 @@ def write_gpio(pin, state, board="computekit"):
 def vehicle_command(command, **params):
     """Port of the `ros2-publish` -> /fmu/in/vehicle_command path and the
     `arm` / `takeoff` / `land` nodes."""
-    msg = {"command": int(command)}
+    msg = {"timestamp": time.time_ns() // 1000, "command": int(command),
+           "target_system": 1, "target_component": 1,
+           "source_system": 1, "source_component": 1,
+           "confirmation": 0, "from_external": True}
     for i in range(1, 8):
         key = f"param{i}"
         if params.get(key) is not None:
@@ -126,6 +129,8 @@ class Dexi:
 
     # -- PX4 (`arm` / `land` nodes, `ros2-publish`) ---------------------
     def vehicle_command(self, command, **params):
+        if command != CMD_NAV_LAND:
+            raise PermissionError("AVR flight initiation disabled: legacy telemetry/ownership supervision is unavailable")
         log.debug(f"vehicle_command(cmd={command}, {params})  -> rosbridge "
                   f"publish {VEHICLE_COMMAND_TOPIC}")
         self.ros.publish(VEHICLE_COMMAND_TOPIC, VEHICLE_COMMAND_TYPE,

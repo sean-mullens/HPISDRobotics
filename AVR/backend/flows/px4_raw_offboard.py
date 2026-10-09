@@ -20,6 +20,7 @@ setpoint_x/y/z, setpoint_heading.
 """
 import math
 import threading
+import os
 
 CHECKPOINT_TIMEOUT_S = 6.0     # ponytail: fixed dwell between nudges, tune on the field
 
@@ -101,30 +102,43 @@ class PX4RawOffboard:
         self._threads[name] = t
 
     # -- dashboard entry points ---------------------------------------
+    def _require_flight(self):
+        if os.environ.get("AVR_ALL") != "1":
+            raise PermissionError("AVR flight disabled (AVR_ALL is not 1)")
+        raise PermissionError("AVR flight disabled: fresh pose, mode and exclusive publisher supervision are unavailable")
+
     def start_heartbeat(self):
+        self._require_flight()
         self._spawn("heartbeat", self._heartbeat_loop)
 
     def start_control_loop(self):
+        self._require_flight()
         self._spawn("setpoints", self._setpoint_loop)
 
     def arm(self):
+        self._require_flight()
         self.dexi.arm()
         self._init_setpoints()
 
     def offboard_mode(self):
+        self._require_flight()
         self.dexi.set_mode(1, 6)
         self._init_setpoints()
 
     def land(self):
+        self.stop()
         self.dexi.land()
+        self.ctx.bus.emit("ro_status", "Land requested; acceptance and touchdown unconfirmed")
 
     def takeoff(self):
+        self._require_flight()
         self.ctx.set("setpoint_x", self.ctx.get("current_x"))
         self.ctx.set("setpoint_y", self.ctx.get("current_y"))
         self.ctx.set("setpoint_z", self.ctx.get("current_z") - 2)
         self.ctx.set("setpoint_heading", self.ctx.get("current_heading"))
 
     def move(self, direction):
+        self._require_flight()
         angles = {"forward": 0.0, "backward": math.pi,
                   "left": -math.pi / 2, "right": math.pi / 2}
         if direction in ("up", "down"):
@@ -143,6 +157,7 @@ class PX4RawOffboard:
         the scanner reports that checkpoint's tag was seen, or the timeout
         elapses (a missed tag - per 5.3.7 this stalls forward progress rather
         than skip, matching the no-skip rule)."""
+        self._require_flight()
         if self.route is None or self.ctx.get("route_running"):
             return
         self.route.reset(autonomous=True)
@@ -159,15 +174,22 @@ class PX4RawOffboard:
                         and waited < CHECKPOINT_TIMEOUT_S:
                     threading.Event().wait(0.1)
                     waited += 0.1
+                if self.ctx.get("route_running") and self.route.next_id == target:
+                    self.ctx.bus.emit("ro_status", f"checkpoint {target} timed out; landing")
+                    self.land()
+                    return
             if self.route.done and self.ctx.get("route_running"):
-                self.dexi.land()
+                self.land()
             self.ctx.set("route_running", False)
 
         self._route_thread = threading.Thread(target=loop, daemon=True)
         self._route_thread.start()
 
     def stop_route(self):
-        self.ctx.set("route_running", False)
+        was_running = self.ctx.get("route_running") or any(self._running.values())
+        self.stop()
+        if was_running:
+            self.dexi.land()
         if self.route is not None:
             self.route.mark_manual()
 

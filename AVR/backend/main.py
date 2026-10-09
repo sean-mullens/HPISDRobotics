@@ -108,7 +108,7 @@ def build():
         # PX4 Arm/Takeoff/Land
         "atl_arm": lambda v: px4_atl.arm(),
         "atl_takeoff": lambda v: px4_atl.takeoff(),
-        "atl_land": lambda v: px4_atl.land(),
+        "atl_land": lambda v: px4_off.land(),
         "atl_disarm": lambda v: px4_atl.disarm(),
         # PX4 Raw Offboard Demo
         "ro_hb": lambda v: px4_off.start_heartbeat(),
@@ -121,6 +121,20 @@ def build():
         "ro_run_route": lambda v: px4_off.run_route(),
         "ro_stop_route": lambda v: px4_off.stop_route(),
     }
+
+    # Disabled tabs must not be executable merely because their widgets exist.
+    def require_all(handler):
+        def guarded(value):
+            if os.environ.get("AVR_ALL") != "1":
+                raise PermissionError("This AVR action is disabled (AVR_ALL is not 1)")
+            return handler(value)
+        return guarded
+
+    for name in list(handlers):
+        if name.startswith(("laser_", "ck_", "atl_", "ro_")) and name not in ("atl_land", "ro_land", "ro_stop_route"):
+            handlers[name] = require_all(handlers[name])
+    bus.emit("flight_enabled", False)
+    bus.emit("ro_status", "AVR flight disabled: legacy controller lacks required safety supervision")
 
     dash = Dashboard(bus, handlers,
                      host=os.environ.get("AVR_UI_HOST", "127.0.0.1"),
