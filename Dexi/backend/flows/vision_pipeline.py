@@ -51,13 +51,13 @@ class VisionPipeline:
         self.ready = False              # -> the dashboard's 'vision' chip
 
     # -- called by TelemetryUI for every camera frame --------------------
-    def submit(self, b64_jpeg, captured=None):
+    def submit(self, b64_jpeg, captured=None, received=None, source=None):
         """Queue the newest frame for laptop-side detection. False = not taken,
         so the caller shows the frame itself."""
         if not self.ready or self.scan_mode == "off":
             return False
         with self._lock:
-            self._frame = (b64_jpeg, captured)
+            self._frame = (b64_jpeg, captured, received, source)
         self._wake.set()
         return True
 
@@ -123,22 +123,22 @@ class VisionPipeline:
                 frame, self._frame = self._frame, None
             if not frame:
                 continue
-            b64, captured = frame
-            t0 = time.time()
+            b64, captured, received, source = frame
+            t0 = time.monotonic()
             try:
                 gray = decode_jpeg(base64.b64decode(b64))
                 if gray is None:
                     continue
-                self._dispatch(gray, cv2, b64, captured)
+                self._dispatch(gray, cv2, b64, captured, received, source)
             except Exception as exc:        # one bad frame must not kill the loop
                 log.warning(f"frame dropped: {type(exc).__name__}: {exc}")
-            self._record_timing(time.time() - t0)
+            self._record_timing(time.monotonic() - t0)
             # hold the configured rate; the newest frame wins when we come back
-            slack = period - (time.time() - t0)
+            slack = period - (time.monotonic() - t0)
             if slack > 0:
                 self._stop.wait(slack)
 
-    def _dispatch(self, gray, cv2, b64, captured=None):
+    def _dispatch(self, gray, cv2, b64, captured=None, received=None, source=None):
         h, w = gray.shape[:2]
         overlay = []
         scale = min(1.0, self.width / w)
@@ -157,7 +157,9 @@ class VisionPipeline:
                 detection["center"] = [v / scale for v in detection["center"]]
                 detection["corners"] = [[v / scale for v in p] for p in detection["corners"]]
 
-        self.scanner.on_apriltag({"detections": tags, "w": w, "h": h, "_sample_time": captured})
+        self.scanner.on_apriltag({"detections": tags, "w": w, "h": h, "_sample_time": captured,
+                                  "_received_time": received, "_source_time": source,
+                                  "_processed_time": time.monotonic()})
         for d in tags:
             overlay.append(self._box(d["bbox"], f"tag {d['id']}", 1.0,
                                      ROUTE_COLOR_BY_ID.get(d["id"], "")))

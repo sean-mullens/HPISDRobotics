@@ -51,7 +51,8 @@ class TelemetryUI:
             return
         # vision republishes the exact frame its boxes belong to. When it is
         # unavailable this stays a plain live camera feed.
-        if self.frame_sink is None or not self.frame_sink(data, (payload or {}).get("_sample_time")):
+        if self.frame_sink is None or not self.frame_sink(data, payload.get("_sample_time"),
+                                                        payload.get("_received_time"), payload.get("_source_time")):
             self.ctx.bus.emit("camera_frame", f"data:image/jpeg;base64,{data}")
 
     def _on_battery(self, payload):
