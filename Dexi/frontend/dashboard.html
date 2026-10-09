@@ -203,6 +203,8 @@
  <button class=d onclick="act('kill_all')" title="force disarm - motors stop instantly, even mid-air">Kill all</button>
  <button class=s id=theme type=button>Theme</button>
 </header>
+<div id=flight_health role=status>Flight controls disabled — waiting for fresh telemetry</div>
+<div id=action_error role=alert></div>
 
 <main>
  <section id=p1>
@@ -321,10 +323,34 @@ const ROUTE=[[0,"yellow"],[1,"red"],[2,"green"],[3,"blue"],[4,"purple"],[5,"oran
 const LED={yellow:"#ff0",red:"#f00",green:"#0f0",blue:"#00f",purple:"#80f",orange:"#ff6400",magenta:"#f0f"};
 const $=id=>document.getElementById(id);
 
-function act(action,value){
-  fetch('/action',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({action,value:value===undefined?null:value})}).catch(()=>{});
+async function act(action,value){
+  try{
+    const response=await fetch('/action',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({action,value:value===undefined?null:value})});
+    if(!response.ok) throw new Error(await response.text());
+    $('action_error').textContent='';
+  }catch(error){ $('action_error').textContent=String(error); }
 }
+
+let flightEnabled=false, flightReady=false, flightSeen=-Infinity;
+function flightHealth(){
+  const fresh=flightReady && performance.now()-flightSeen<3500;
+  $('flight_health').textContent=!flightEnabled?'Flight controls disabled by configuration':
+    fresh?'Flight telemetry current — physical safety not verified':'Flight telemetry stale or unsafe — movement disabled';
+  for(const button of document.querySelectorAll('button[onclick]')){
+    const action=button.getAttribute('onclick').match(/act\('([^']+)'/);
+    if(action && action[1].startsWith('ro_') && !['ro_land','ro_stop_route'].includes(action[1])){
+      button.disabled=!flightEnabled || !fresh;
+    }
+  }
+  if(!fresh){
+    for(const id of ['ro_armed','ro_mode','ro_x','ro_y','ro_z']){
+      const el=$(id); if(el) el.textContent='unknown / stale';
+    }
+  }
+}
+setInterval(flightHealth,250);
+flightHealth();
 
 $('theme').onclick=()=>{
   const d=matchMedia('(prefers-color-scheme: dark)').matches;
@@ -433,7 +459,13 @@ $('cam').addEventListener('load',drawOverlay);
 
 const es=new EventSource('/events');
 es.onopen =()=>link('link_dash',true);
-es.onerror=()=>link('link_dash',false);
+es.onerror=()=>{link('link_dash',false); flightReady=false; flightHealth();};
 es.onmessage=e=>{const m=JSON.parse(e.data);
+  if(m.topic==='flight_enabled'){flightEnabled=m.value===true; flightHealth(); return;}
+  if(m.topic==='flight_ready'){
+    flightReady=m.value===true;
+    flightSeen=performance.now()-1000*(Number.isFinite(m.age_s)?m.age_s:Infinity);
+    flightHealth(); return;
+  }
   try{ apply(m.topic,m.value); }catch(err){ console.warn('[dash]',m.topic,err); }};
 </script>

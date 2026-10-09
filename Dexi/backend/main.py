@@ -54,7 +54,7 @@ def build():
     vision = VisionPipeline(FlowContext(bus), scanner, mission_scanner)
     telemetry = TelemetryUI(FlowContext(bus), ros, frame_sink=vision.submit)
     px4_tel = PX4Telemetry(FlowContext(bus), ros)
-    px4_off = PX4RawOffboard(FlowContext(bus), dexi, ros, scanner.route, flash)
+    px4_off = PX4RawOffboard(FlowContext(bus), dexi, ros, scanner.route, flash, enabled=ENABLE_PX4)
     scanner.tag_sink = px4_off.on_tags
     scanner.navigation_owns_progress = True  # only confirmed centering completes navigation checkpoints
 
@@ -67,6 +67,10 @@ def build():
         log.warning("KILL ALL pressed - force disarm")
         px4_off.kill()
         flash.master_off()
+
+    def fly_route():
+        vision.set_scan_mode("apriltag")
+        return px4_off.run_route()
 
     handlers = {
         "kill_all": lambda v: kill_all(),
@@ -94,12 +98,25 @@ def build():
         "ro_land": lambda v: px4_off.land(),
         "ro_move": lambda v: px4_off.move(v),
         # the route steers off tag fixes, so make sure April Tag mode is on
-        "ro_run_route": lambda v: (vision.set_scan_mode("apriltag"), px4_off.run_route()),
+        "ro_run_route": lambda v: fly_route(),
         "ro_stop_route": lambda v: px4_off.stop_route(),
         "route_climb": lambda v: px4_off.set_climb(v),
         "hover_time": lambda v: px4_off.set_hover_time(v),
         "route_tune": lambda v: px4_off.set_tuning(v),
     }
+
+    # Emergency cancellation remains available even in camera-only sessions.
+    emergency = {"kill_all", "ro_land", "ro_stop_route"}
+    def flight_gate(handler):
+        def guarded(value):
+            if not ENABLE_PX4:
+                raise PermissionError("flight controls disabled by ENABLE_PX4")
+            return handler(value)
+        return guarded
+    for action in handlers:
+        if (action.startswith("ro_") or action in {"route_climb", "hover_time", "route_tune"}) and action not in emergency:
+            handlers[action] = flight_gate(handlers[action])
+    bus.emit("flight_enabled", ENABLE_PX4)
 
     dash = Dashboard(bus, handlers, host=DASHBOARD_HOST, port=DASHBOARD_PORT)
     return ros, tabs, dash
@@ -108,13 +125,14 @@ def build():
 LINK_POLL_S = 2.0
 
 
-def _link_watch(ros, bus, vision):
+def _link_watch(ros, bus, vision, flight):
     """Feed the dashboard's link chips. A control panel that can't tell you
     whether the bridge and the Pi are reachable makes every other widget a
     guess - a blank camera means 'no rosbridge', not 'no camera'."""
     pi_url = PI_URL.rstrip("/")
     seen = {}
     while True:
+        bus.emit("flight_ready", bool(ENABLE_PX4 and not flight._telemetry_error() and not ros.flight_error()))
         links = {"link_ros": bool(ros.connected), "link_vision": bool(vision.ready)}
         try:
             urllib.request.urlopen(pi_url + "/", timeout=1).read()
@@ -151,7 +169,8 @@ def main():
 
     signal.signal(signal.SIGINT, shutdown)
     signal.signal(signal.SIGTERM, shutdown)
-    threading.Thread(target=_link_watch, args=(ros, dash.bus, vision), daemon=True).start()
+    flight = next(t for t in tabs if isinstance(t, PX4RawOffboard))
+    threading.Thread(target=_link_watch, args=(ros, dash.bus, vision, flight), daemon=True).start()
     open_host = "127.0.0.1" if dash.host in ("0.0.0.0", "") else dash.host
     url = f"http://{open_host}:{dash.port}/"
     log.info(f"DEXI dashboard: {url}  (ROS {ros.host}:{ros.port})")

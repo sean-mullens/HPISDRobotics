@@ -8,6 +8,8 @@ their flows with ENABLE_PX4 in config.py.
 """
 import json
 import queue
+import threading
+import time
 import traceback
 from pathlib import Path
 
@@ -35,6 +37,8 @@ class Dashboard:
         self.host = host
         self.port = port
         self._clients = []
+        self._clients_lock = threading.Lock()
+        self._last = {}
         self.app = Flask(__name__)
         self.app.add_url_rule("/", "index", lambda: _page("dashboard.html"))
         self.app.add_url_rule("/debug", "debug", lambda: _page("debug.html"))
@@ -44,7 +48,9 @@ class Dashboard:
         log.info(f"handlers registered: {sorted(self.handlers)}")
 
     def _action(self):
-        body = request.get_json(force=True, silent=True) or {}
+        body = request.get_json(force=True, silent=True)
+        if not isinstance(body, dict) or not isinstance(body.get("action"), str):
+            return ("expected an action object", 400)
         action, value = body.get("action"), body.get("value")
         handler = self.handlers.get(action)
         if not handler:
@@ -52,7 +58,12 @@ class Dashboard:
             return ("unknown action", 404)
         log.debug(f"/action {action!r} value={value!r} -> {handler}")
         try:
-            handler(value)
+            if handler(value) is False:
+                return ("action refused; check flight status", 409)
+        except PermissionError as exc:
+            return (str(exc), 403)
+        except (ValueError, TypeError) as exc:
+            return (f"invalid action value: {exc}", 400)
         except Exception as exc:
             log.error(f"/action {action!r} raised {type(exc).__name__}: {exc}\n"
                  + traceback.format_exc())
@@ -60,31 +71,58 @@ class Dashboard:
         return ("ok", 200)
 
     def _fanout(self, topic, value):
-        dead = []
-        for q in self._clients:
-            try:
-                q.put_nowait({"topic": topic, "value": value})
-            except queue.Full:
-                dead.append(q)
-        for q in dead:
-            self._clients.remove(q)
+        event = {"topic": topic, "value": value, "stamp": time.monotonic()}
+        with self._clients_lock:
+            self._last[topic] = event
+            for q in list(self._clients):
+                try:
+                    q.put_nowait(event)
+                except queue.Full:
+                    self._clients.remove(q)
+                    # Drop obsolete state and close the stream so EventSource reconnects.
+                    while True:
+                        try:
+                            q.get_nowait()
+                        except queue.Empty:
+                            break
+                    q.put_nowait(None)
 
     def _events(self):
         q = queue.Queue(maxsize=100)
-        self._clients.append(q)
-        # replay last known value of every widget so a fresh page isn't blank
-        for topic, value in list(self.bus.last.items()):
-            q.put_nowait({"topic": topic, "value": value})
+        with self._clients_lock:
+            # Replay separately: widget count must never overflow the live queue.
+            replay = [self._last.get(topic, {"topic": topic, "value": value, "stamp": 0})
+                      for topic, value in list(self.bus.last.items())]
+            self._clients.append(q)
+
+        def encode(event):
+            payload = {"topic": event["topic"], "value": event["value"],
+                       "age_s": max(0, time.monotonic() - event["stamp"])}
+            return f"data: {json.dumps(payload)}\n\n"
 
         def stream():
             try:
+                for event in replay:
+                    with self._clients_lock:
+                        if q not in self._clients:
+                            return
+                    yield encode(event)
                 while True:
-                    yield f"data: {json.dumps(q.get())}\n\n"
+                    try:
+                        event = q.get(timeout=1)
+                    except queue.Empty:
+                        yield ": keepalive\n\n"
+                        continue
+                    if event is None:
+                        return
+                    yield encode(event)
             finally:
-                if q in self._clients:
-                    self._clients.remove(q)
+                with self._clients_lock:
+                    if q in self._clients:
+                        self._clients.remove(q)
 
-        return Response(stream(), mimetype="text/event-stream")
+        return Response(stream(), mimetype="text/event-stream",
+                        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
     def run(self):
         self.app.run(host=self.host, port=self.port, threaded=True)
