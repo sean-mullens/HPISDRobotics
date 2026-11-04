@@ -5,7 +5,7 @@ import serial
 import websockets
 import pyautogui
 
-arduino = serial.Serial('/dev/tty.usbmodem101', 9600, timeout=0.1)
+#arduino = serial.Serial('/dev/tty.usbmodem101', 9600, timeout=0.1)
 
 toggle = False
 last_press = 0
@@ -31,6 +31,7 @@ async def websocket_handler(websocket):
             state = data["state"]
 
             # Button 0 toggles Arduino servo angle
+            '''
             if index == 0 and state == "pressed":
                 now = time.time()
                 if now - last_press < debounce:
@@ -41,6 +42,7 @@ async def websocket_handler(websocket):
                 angle = 180 if toggle else 0
                 arduino.write(bytes([angle]))
                 print("Arduino angle:", angle)
+            '''
 
             # Button 7 toggles speed (shift)
             if index == 7:
@@ -93,7 +95,7 @@ if __name__ == "__main__":
     except KeyboardInterrupt:
         print("Shutting down…")
     finally:
-        arduino.close()
+        #arduino.close()
         for k in pressed_keys:
             pyautogui.keyUp(k)
         pyautogui.keyUp("shiftleft")
