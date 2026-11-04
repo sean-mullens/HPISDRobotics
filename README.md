@@ -1,5 +1,7 @@
 # HPISD Robotics
 
+New laptop? Start with [SETUP.md](SETUP.md).
+
 Control code for three robots:
 
 - **`AVR/`** — the AVR drone (DEXI-10 in the 2026 manual): a pre-2025 AVR airframe
