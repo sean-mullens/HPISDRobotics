@@ -18,8 +18,8 @@ log = get_logger("hw")
 # The backup's write-gpio nodes used BCM pin numbers directly (21, 24, and pin 1
 # on the "computekit" board). Map them here if your wiring differs.
 GPIO_PINS = {21: 21, 24: 24, 1: 1}
-LED_PIN = 18                         # BCM pin for the WS281x ring data line
-LED_COUNT = 24
+LED_PIN = 12                         # ARK carrier "LED Strip" port (DroneBlocks' led_service_cm4 uses 12). 21 = its GPIO port if that one's damaged - drop 21 from GPIO_PINS then
+LED_COUNT = 45                       # DEXI-5 ring, same as the stock driver
 LED_BRIGHTNESS = 0.3
 COLORS = {                           # DEXI colour names -> RGB
     "red": (255, 0, 0), "green": (0, 255, 0), "blue": (0, 0, 255),
