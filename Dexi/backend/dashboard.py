@@ -48,7 +48,10 @@ class Dashboard:
         log.info(f"handlers registered: {sorted(self.handlers)}")
 
     def _action(self):
-        body = request.get_json(force=True, silent=True)
+        if request.remote_addr not in {"127.0.0.1", "::1"}:
+            log.warning(f"refused non-local dashboard action from {request.remote_addr}")
+            return ("dashboard actions require localhost", 403)
+        body = request.get_json(silent=True)
         if not isinstance(body, dict) or not isinstance(body.get("action"), str):
             return ("expected an action object", 400)
         action, value = body.get("action"), body.get("value")

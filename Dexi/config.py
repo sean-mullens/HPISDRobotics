@@ -4,7 +4,7 @@
 PI_ADDRESS = "192.168.4.1"       # DEXI Wi-Fi address
 PI_USER = "dexi"                 # SSH login on the Pi
 PI_AGENT_PORT = 8090              # 8080 and 8088 are used by the stock image
-DASHBOARD_HOST = "127.0.0.1"     # use 0.0.0.0 to open the dashboard to your LAN
+DASHBOARD_HOST = "127.0.0.1"     # actions are localhost-only; use an authenticated proxy for remote viewing
 DASHBOARD_PORT = 1881             # local dashboard port
 
 # ------==== [FEATURES] ====------
