@@ -55,7 +55,9 @@ def build():
     telemetry = TelemetryUI(FlowContext(bus), ros, frame_sink=vision.submit)
     px4_tel = PX4Telemetry(FlowContext(bus), ros)
     px4_off = PX4RawOffboard(FlowContext(bus), dexi, ros, scanner.route, flash, enabled=ENABLE_PX4)
-    scanner.tag_sink = px4_off.on_tags
+    # The laptop detector owns navigation geometry. Native detections still drive
+    # the dashboard/LED, but must not advance the controller's single freshness clock.
+    scanner.tag_sink = lambda payload: px4_off.on_tags(payload) if payload.get("_navigation_source") == "laptop" else None
     scanner.navigation_owns_progress = True  # only confirmed centering completes navigation checkpoints
 
     # last, so on shutdown it closes the video after the controller's final "stopped"
@@ -77,7 +79,7 @@ def build():
         # AprilTag Scanner
         "scan_mode": lambda v: vision.set_scan_mode(v),
         "scan_threshold": lambda v: vision.set_threshold(v),
-        "route_reset": lambda v: scanner.reset_route(),
+        "route_reset": lambda v: px4_off.reset_route(),
         # Flash LED Controller
         "flash_red": lambda v: flash.set_color_toggle("manual_red_state", "red", bool(v)),
         "flash_green": lambda v: flash.set_color_toggle("manual_green_state", "green", bool(v)),

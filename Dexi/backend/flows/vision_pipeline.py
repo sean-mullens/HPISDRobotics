@@ -62,7 +62,7 @@ class VisionPipeline:
         return True
 
     def set_threshold(self, percent):
-        self.image_threshold = max(0.25, min(0.95, int(percent) / 100.0))
+        self.image_threshold = max(0.05, min(0.95, int(percent) / 100.0))   # low end is for debugging - expect false matches
         self.ctx.bus.emit("image_threshold", round(self.image_threshold * 100))
 
     def set_scan_mode(self, mode):
@@ -159,7 +159,7 @@ class VisionPipeline:
 
         self.scanner.on_apriltag({"detections": tags, "w": w, "h": h, "_sample_time": captured,
                                   "_received_time": received, "_source_time": source,
-                                  "_processed_time": time.monotonic()})
+                                  "_processed_time": time.monotonic(), "_navigation_source": "laptop"})
         for d in tags:
             overlay.append(self._box(d["bbox"], f"tag {d['id']}", 1.0,
                                      ROUTE_COLOR_BY_ID.get(d["id"], "")))

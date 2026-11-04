@@ -73,6 +73,9 @@
  .stats div{background:var(--raised);padding:7px 9px;min-width:0}
  .stats s{display:block;text-decoration:none;font-size:9.5px;letter-spacing:.1em;
           text-transform:uppercase;color:var(--ink-muted);margin-bottom:2px}
+ .batt{display:block;height:4px;margin-top:5px;border-radius:2px;background:var(--rule);overflow:hidden}
+ .batt span{display:block;height:100%;width:0;background:var(--good);transition:width .3s}
+ .batt span[data-s=warn]{background:var(--warn)} .batt span[data-s=bad]{background:var(--critical)}
  .stats b{display:block;font-family:var(--mono);font-size:15px;font-weight:600;
           overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
  .stats .w{grid-column:1/-1}
@@ -172,7 +175,7 @@
   <h2>Vehicle</h2>
   <div class=stats>
    <div><s>Armed</s><b id=ro_armed>—</b></div>
-   <div><s>Battery</s><b id=battery_voltage>—</b></div>
+   <div><s>Battery</s><b id=battery_voltage>—</b><span class=batt><span id=batt_bar></span></span></div>
   </div>
   <div class=msg id=ro_command>—</div>
   <div class=msg id=ro_position role=status>waiting for position</div>
@@ -228,6 +231,17 @@
    <button class=d onclick="act('ro_disarm')">Disarm</button>
   </div>
 
+  <div class=cap>Scan</div>
+  <div class=fld><label for=scan_mode>mode</label>
+   <select id=scan_mode onchange="act('scan_mode',this.value)">
+    <option value=off>Off</option><option value=apriltag selected>April Tags</option>
+    <option value=mission>Mission Images</option></select></div>
+  <div class=fld><label for=thr>match</label>
+   <input type=range id=thr min=5 max=95 step=1 value=55 title="Mission images only - AprilTags have no score. Low = more false matches"
+          oninput="image_threshold.value=this.value" onchange="act('scan_threshold',+this.value)">
+   <output id=image_threshold for=thr>55</output><u>%</u></div>
+  <div id=scan_status style="font-size:12px;opacity:.8;margin-bottom:6px">—</div>
+
   <div class=cap>Nudge</div>
   <div class=pad>
    <span></span><button class=s onclick="act('ro_move','forward')">Fwd</button><span></span><span></span><button class="s z" onclick="act('ro_move','up')">Up</button>
@@ -238,7 +252,7 @@
   <h2>Route</h2>
   <div class=route id=route></div>
   <div class=grp style=margin-top:6px>
-   <button onclick="act('ro_run_route')" title="offboard, arm, climb, ID 0-6, land">Fly</button>
+   <button onclick="act('ro_run_route')" title="offboard, arm, climb, fly the route tags in order, land on the last">Fly</button>
    <button class=d onclick="act('ro_stop_route')">Stop</button>
    <button class=s onclick="act('route_reset')">Reset</button>
   </div>
@@ -246,17 +260,25 @@
   <div class=div></div>
   <h2>Tune<b>landed only</b></h2>
   <div class=fld><label for=hgt>height</label>
-   <input type=range id=hgt min=0.2 max=1.5 step=0.05 value=1.0
+   <input type=range id=hgt min=0.2 max=3 step=0.05 value=1.5
           oninput="climb_m.value=this.value" onchange="act('route_climb',+this.value)">
-   <output id=climb_m for=hgt>1.0</output><u>m</u></div>
+   <output id=climb_m for=hgt>1.5</output><u>m</u></div>
+  <div class=fld><label for=route_tags>route</label>
+   <input id=route_tags value="0,1,2,3,4,5,6" size=14 title="Tags to fly, in order - whatever is on the floor, e.g. 0,5. Enter to set"
+          onchange="tune('route_tags',this.value)"></div>
+  <div class=fld><label for=tag_gap>gap</label>
+   <input type=range id=tag_gap min=0.3 max=2 step=0.05 value=1.5 title="Tag to tag, centre to centre. Game: 59 in = 1.50 m"
+          oninput="tag_gap_out.value=this.value" onchange="tune('tag_gap',+this.value)">
+   <output id=tag_gap_out for=tag_gap>1.5</output><u>m</u></div>
+  <div id=route_view style="font-size:12px;opacity:.8;margin:2px 0 6px"></div>
   <div class=fld><label for=hover_time>hover</label>
-   <input type=range id=hover_time min=0 max=60 step=1 value=10 title="Hover test: seconds over tag 0 once settled, then land. 0 = hold until Land"
+   <input type=range id=hover_time min=0 max=300 step=5 value=60 title="Hover test: seconds over tag 0 once settled, then land. 0 = hold until Land"
           oninput="hover_s.value=this.value" onchange="act('hover_time',+this.value)">
-   <output id=hover_s for=hover_time>10</output><u>s</u></div>
+   <output id=hover_s for=hover_time>60</output><u>s</u></div>
   <div class=fld><label for=route_speed>speed</label>
-   <input type=range id=route_speed min=0.05 max=0.5 step=0.05 value=0.2
+   <input type=range id=route_speed min=0.05 max=0.5 step=0.05 value=0.4
           oninput="route_speed_out.value=this.value" onchange="tune('route_speed',+this.value)">
-   <output id=route_speed_out for=route_speed>0.2</output><u>m/s</u></div>
+   <output id=route_speed_out for=route_speed>0.4</output><u>m/s</u></div>
   <div class=fld><label for=tag0_distance>tag 0</label>
    <input type=range id=tag0_distance min=0 max=5 step=0.05 value=1.5
           oninput="tag0_distance_out.value=this.value" onchange="tune('tag0_distance',+this.value)">
@@ -319,15 +341,38 @@ $('theme').onclick=()=>{
 $('route').innerHTML=[0,1,2,3,4,5,6].map(id=>`<i data-id=${id}>${id}</i>`).join('');
 function renderRoute(next){
   const done=next===null||next===undefined;
-  for(const p of $('route').children){
-    const id=+p.dataset.id;
-    p.dataset.s=done||id<+next?'done':(id===+next?'next':'');
-  }
+  const kids=[...$('route').children], at=kids.findIndex(p=>+p.dataset.id===+next);   // by route order: 5,0 works too
+  kids.forEach((p,i)=>p.dataset.s=done||i<at?'done':(i===at?'next':''));
 }
 renderRoute(0);
 
+// 6S LiPo: resting volts/cell -> %, linear between points. 25.2 V = 100%,
+// 0% = 3.30 V/cell = 19.8 V. reads low under load (sag), settles back at hover
+const CELLS=6;
+const LIPO=[[3.30,0],[3.61,5],[3.69,10],[3.71,15],[3.73,20],[3.75,25],[3.77,30],[3.79,35],
+            [3.80,40],[3.82,45],[3.84,50],[3.85,55],[3.87,60],[3.91,65],[3.95,70],[3.98,75],
+            [4.02,80],[4.08,85],[4.11,90],[4.15,95],[4.20,100]];
+function lipoPct(v){
+  const c=v/CELLS;
+  if(c<=LIPO[0][0]) return 0;
+  for(let i=1;i<LIPO.length;i++){
+    const [v1,p1]=LIPO[i], [v0,p0]=LIPO[i-1];
+    if(c<=v1) return p0+(p1-p0)*(c-v0)/(v1-v0);
+  }
+  return 100;
+}
+function battery(v){
+  const bar=$('batt_bar');
+  if(typeof v!=='number'){ $('battery_voltage').textContent='—'; bar.style.width='0'; return; }
+  const p=Math.round(lipoPct(v));
+  $('battery_voltage').textContent=`${v.toFixed(1)} V · ${p}%`;
+  bar.style.width=p+'%';
+  bar.dataset.s=p>40?'':p>20?'warn':'bad';
+}
+
 function apply(topic,value){
   switch(topic){
+    case 'battery_voltage': battery(value); return;
     case 'camera_frame':   $('cam').src=value; $('cam').hidden=false; $('cam_empty').hidden=true; return;
     case 'vision_overlay': overlay=value; drawOverlay(); return;
     case 'flight_arrows': arrows=value; drawOverlay(); return;
@@ -340,6 +385,14 @@ function apply(topic,value){
     case 'tune_tag0_distance': slider('tag0_distance','tag0_distance_out',value); return;
     case 'tune_cam_rotation':  $('cam_rotation').value=String(Math.round(value)); return;
     case 'tune_cam_mirror':    $('cam_mirror').checked=!!value; return;
+    case 'tune_route_tags':    $('route_tags').value=value.join(',');
+                               $('route').innerHTML=value.map(id=>`<i data-id=${id}>${id}</i>`).join(''); renderRoute(value[0]); return;
+    case 'tune_tag_gap':       slider('tag_gap','tag_gap_out',value); return;
+    case 'route_view':         $('route_view').textContent=value; return;
+    case 'scan_mode':          $('scan_mode').value=value; return;
+    case 'image_threshold':    slider('thr','image_threshold',value); return;
+    case 'apriltag_status': case 'mission_image_status':
+                               if(value!=='off') $('scan_status').textContent=value; return;
     case 'link_ros': case 'link_pi': case 'link_vision': link(topic,value); return;
     case 'flight_tick':    renderTick(value); return;
     case 'log_line':       addLog(value); return;

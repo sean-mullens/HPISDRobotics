@@ -75,6 +75,9 @@ class AprilTagScanner:
         status, color = apriltag_detections(payload)
         self.ctx.bus.emit("apriltag_status", status)
         detections = (payload or {}).get("detections", []) or []
+        previous = self.ctx.get("previousAprilTagColor")
+        if len(detections) > 1 and previous in {APRILTAG_ID_TO_COLOR.get(d.get("id")) for d in detections}:
+            color = previous            # higher up two tags share the frame - keep signalling the one we had
         if not self.navigation_owns_progress and len(detections) == 1 and self.route.advance(detections[0].get("id")):
             self.ctx.bus.emit("route_next_id", self.route.next_id)
             if self.route.done:

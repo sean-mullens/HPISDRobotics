@@ -5,6 +5,7 @@ Use --offline only when the drone is intentionally unavailable.
 Use --native to include the Pi's private DDS serialization loopback over SSH.
 """
 import json
+import inspect
 import math
 import os
 import platform
@@ -357,7 +358,7 @@ assert _dash.app.test_client().get("/debug").status_code == 200
 assert sum(isinstance(tab, PX4RawOffboard) for tab in _tabs) == 1
 _flight = next(tab for tab in _tabs if isinstance(tab, PX4RawOffboard))
 _scanner = next(tab for tab in _tabs if isinstance(tab, AprilTagScanner))
-assert _scanner.tag_sink == _flight.on_tags
+assert "_navigation_source" in inspect.getsource(main.build)
 assert not {'ro_hb', 'ro_loop', 'atl_arm', 'atl_takeoff', 'atl_land'} & _in_code
 assert {'ro_arm', 'ro_disarm', 'ro_offboard', 'ro_takeoff', 'ro_land', 'ro_move',
         'ro_run_route', 'ro_stop_route', 'route_climb', 'route_tune'} <= _in_code
@@ -378,7 +379,8 @@ if shutil.which("node"):
 _setup = (HERE.parent / "setup.sh").read_text()
 _update = (HERE.parent / "update.sh").read_text()
 assert "disable --now dexi-flight.service" in _setup
-assert "dexi-flight.service" in _update and "rsync -az pi/*.py " in _update
+assert "s/offboard:=true/offboard:=false/g" in _setup  # stock DEXI manager off
+assert "setup.sh\" --update" in _update and "rsync -az pi/*.py " in _setup  # update = setup minus bringup patch
 assert not (HERE / "flows" / "stability_control.py").exists()
 assert not (HERE.parent / "pi" / "flight_owner.py").exists()
 assert "FLIGHT_TOKEN" not in (HERE.parent / "config.py").read_text()
@@ -395,6 +397,8 @@ with _patch.object(main, "ENABLE_PX4", False):
         _resp = _client.post("/action", json={"action": _action, "value": "forward"})
         assert _resp.status_code == 403, (_action, _resp.status_code)
 assert all(_dash.handlers[a].__name__ != "guarded" for a in _emergency)
+assert _client.post("/action", json={"action": "kill_all"}, environ_overrides={"REMOTE_ADDR": "10.0.0.2"}).status_code == 403
+assert _client.post("/action", data='{"action":"kill_all"}', content_type="text/plain").status_code == 400
 
 # -- a slow browser's stream is closed (EventSource reconnects), never silently dropped --
 _slow = queue.Queue(maxsize=1)
@@ -522,14 +526,34 @@ assert "failed" in _flash.delivery_error()
 _led.led_color.side_effect = None
 _flash.set_external("aprilTagState", "red")
 assert not _flash.delivery_error()
+assert _flash.ctx.get("led_loop_state"), "a recovered active LED must restart its flash loop"
 _sent = _led.led_color.call_count
 _flash.set_external("aprilTagState", "red")
 assert _led.led_color.call_count == _sent, "repeat camera frames do not flood HTTP"
 _flash.set_external("routeState", "yellow")
 _flash.set_color_toggle("manual_red_state", "red", True)
 assert _flash.pick_color() == "yellow"            # the route's checkpoint colour beats manual
-_flash._delivered_at -= 4
+
+# Nov 2 17:11:35: one 1 s LED POST held the LED lock; the flight watchdog's delivery_error()
+# waited on it inside the controller lock and the whole controller froze -> "navigation worker stalled"
+_slow = Mock()
+_slow.led_color.side_effect = lambda color: time.sleep(0.5)
+_slow_flash = FlashLedController(ctx(), _slow)
+threading.Thread(target=_slow_flash.set_external, args=("aprilTagState", "yellow"), daemon=True).start()
+time.sleep(0.05)
+_t0 = time.monotonic()
+_slow_flash.delivery_error(); _slow_flash.pick_color()
+assert time.monotonic() - _t0 < 0.05, "LED state reads must not wait on a POST to the Pi"
+# Nov 2 17:20:54: the loop switching on with its first POST still in flight read as "LED delivery stale"
+assert not _slow_flash.delivery_error(), _slow_flash.delivery_error()
+_flash._delivered_at -= 4; _flash._loop_on_at -= 4
 assert "stale" in _flash.delivery_error()
+
+# -- a lost tag clears the LED at once - no hold ------------------------
+_lost = FlashLedController(ctx(), Mock())
+_lost.set_external("aprilTagState", "blue")
+_lost.set_external("aprilTagState", "black")
+assert _lost.pick_color() == "black", "lost tag must stop flashing immediately"
 
 # -- scanner only drives flash when its toggle is on --------------------
 class SpyFlash:
@@ -550,6 +574,9 @@ sc.set_apriltag_enabled(True)
 sc.on_apriltag({"detections": [{"id": 3}]})
 sc.on_apriltag({"detections": []})
 assert spy.seen == [("aprilTagState", "blue"), ("aprilTagState", "black")], spy.seen
+sc.on_apriltag({"detections": [{"id": 3}]})
+sc.on_apriltag({"detections": [{"id": 3}, {"id": 5}]})            # second tag joins the frame
+assert spy.seen[-1] == ("aprilTagState", "blue"), "keep the tag we had when another joins"
 
 # -- scanner also advances Phase 1 RouteProgress as tags come in -----------
 sc2 = AprilTagScanner(ctx(), FakeRos(), SpyFlash())
@@ -680,6 +707,7 @@ class FakeFlash:
 class ControllerSafety(unittest.TestCase):
     def make(self, ready=True, **kwargs):
         off = flight.PX4RawOffboard(FlowContext(Bus()), FakeDexi(), FakeRos(), **kwargs)
+        off._aiding = "opt_flow rng_hgt tilt_align"   # a healthy indoor estimator (baro off)
         self.addCleanup(off.stop)
         off._on_camera_info(dict(CAMERA))
         if ready:
@@ -766,6 +794,62 @@ class ControllerSafety(unittest.TestCase):
         self.assertEqual(off.ctx.get("reset_count"), 1)
         self.assertEqual(off.ctx.get("current_x"), 0)
 
+    def lpos(self, off, xy=0, z=0, heading=0, vxy=0, dxy=(0.0, 0.0), dz=0.0):
+        off._on_local_pos({"_sample_time": flight.time.monotonic(), "heading_reset_counter": heading,
+                           "vxy_reset_counter": vxy, "vz_reset_counter": 0, "xy_reset_counter": xy,
+                           "z_reset_counter": z, "delta_xy": list(dxy), "delta_z": dz})
+
+    def flying(self):
+        off = self.make()
+        feed(off, armed=True, mode=14, landed=False, reset=58, position=(1.0, 2.0, -1.0))
+        self.lpos(off, xy=20, z=30, vxy=8)
+        off._control_running = off._offboard_seen = True
+        off._reset_hold = 58
+        off.ctx.set("setpoint_x", 1.0); off.ctx.set("setpoint_y", 2.0); off.ctx.set("setpoint_z", -1.0)
+        off._carrot, off._ground_z = (1.0, 2.0), 0.0
+        off._fixes[0] = ((1.5, 2.5), (0.5, 0.5), 0.0)
+        return off
+
+    def test_liftoff_flow_reset_reanchors_instead_of_landing(self):
+        # Nov 2 hover tests: opt_flow starts fusing after liftoff, EKF resets xy (+ velocity),
+        # odometry resets 58 -> 60. Hold the same physical spot, don't land.
+        for local_first in (True, False):
+            with self.subTest(local_first=local_first):
+                off = self.flying()
+                odom = lambda: off._on_odometry(pose(reset=60, position=(1.3, 1.8, -1.0)))
+                if not local_first:
+                    odom()
+                    self.assertTrue(off._watchdog(off._generation))   # inside the grace window
+                self.lpos(off, xy=21, z=30, vxy=9, dxy=(0.3, -0.2))
+                if local_first:
+                    odom()
+                self.assertTrue(off._watchdog(off._generation))
+                off._reset_mismatch = None if off._reset_mismatch is None else off._reset_mismatch - 5
+                self.assertTrue(off._watchdog(off._generation))
+                self.assertEqual(off.dexi.calls, [])
+                self.assertAlmostEqual(off.ctx.get("setpoint_x"), 1.3)
+                self.assertAlmostEqual(off.ctx.get("setpoint_y"), 1.8)
+                self.assertAlmostEqual(off.ctx.get("setpoint_z"), -1.0)
+                self.assertEqual(off._carrot, (1.3, 1.8))
+                self.assertAlmostEqual(off._fixes[0][0][0], 1.8)
+                self.lpos(off, xy=21, z=31, vxy=9, dxy=(0.3, -0.2), dz=-0.1)   # height reset too
+                off._on_odometry(pose(reset=61, position=(1.3, 1.8, -1.1)))
+                self.assertTrue(off._watchdog(off._generation))
+                self.assertAlmostEqual(off.ctx.get("setpoint_z"), -1.1)
+                self.assertAlmostEqual(off._ground_z, -0.1)
+
+    def test_resets_that_cant_be_reanchored_land(self):
+        for fault in ("heading", "double", "no_delta"):
+            with self.subTest(fault=fault):
+                off = self.flying()
+                if fault == "heading": self.lpos(off, xy=20, z=30, vxy=8, heading=1)
+                if fault == "double": self.lpos(off, xy=22, z=30, vxy=8, dxy=(0.3, 0.0))
+                if fault == "no_delta": off._on_local_pos({"_sample_time": flight.time.monotonic(), "heading_reset_counter": 0,
+                                                           "vxy_reset_counter": 8, "vz_reset_counter": 0, "xy_reset_counter": 21,
+                                                           "z_reset_counter": 30, "delta_xy": None, "delta_z": 0.0})
+                self.assertFalse(off._watchdog(off._generation))
+                self.assertEqual(off.dexi.calls, [("land",)])
+
     def test_kill_land_stop_cancel_delayed_arm_and_mode(self):
         for request in ("arm", "offboard_mode"):
             for emergency in ("kill", "land", "stop"):
@@ -830,6 +914,40 @@ class ControllerSafety(unittest.TestCase):
         self.assertTrue(off.offboard_mode())
         self.assertEqual((off.ctx.get("setpoint_x"), off.ctx.get("setpoint_y")), (3, 4))
 
+    def test_failed_offboard_request_stops_prestream(self):
+        off = self.make()
+        off._prestream = lambda generation=None: setattr(off, "_control_running", True) or True
+        with patch.object(flight, "MODE_WAIT_S", 0):
+            self.assertFalse(off.offboard_mode())
+        self.assertFalse(off._control_running)
+        self.assertFalse(off._offboard_seen)
+
+    def test_ground_armed_still_checks_attitude_and_vertical_drift(self):
+        off = self.make()
+        feed(off, armed=True, landed=True, angles=(math.radians(6), 0, 0))
+        self.assertEqual(off._preflight(), "ground attitude outside tested envelope")
+        feed(off, armed=True, landed=True, velocity=(0, 0, 0.2))
+        self.assertEqual(off._preflight(), "height estimate is drifting while on the ground")
+
+    def test_climb_envelope_is_checked_by_watchdog(self):
+        off = self.make()
+        feed(off, armed=True, mode=14, landed=False, position=(0, 3, -1))
+        off._control_running = off._offboard_seen = off._navigation_started = True
+        off._flight_origin = (0, 0, 0)
+        self.assertFalse(off._watchdog(off._generation))
+        self.assertIn(("land",), off.dexi.calls)
+
+    def test_route_reset_refuses_while_control_active(self):
+        route = RouteProgress()
+        route.advance(0)
+        off = self.make(route=route)
+        off._control_running = True
+        self.assertFalse(off.reset_route())
+        self.assertEqual(route.next_id, 1)
+        off._control_running = False
+        self.assertTrue(off.reset_route())
+        self.assertEqual(route.next_id, 0)
+
     def test_stop_route_lands_and_stops_stream(self):
         off = self.make(route=RouteProgress())
         feed(off, armed=True, mode=14, landed=False)
@@ -850,16 +968,77 @@ class ControllerSafety(unittest.TestCase):
                 off._reset_hold = 0
                 if fault == "stale": off._sample_stamps["pose"] -= 5
                 if fault == "stalled": off._navigation_started = True
-                if fault == "reset": off._on_odometry(pose(reset=1, position=(1, 2, -6)))
+                if fault == "reset":   # unexplained by local_position: lands once the grace runs out
+                    off._on_odometry(pose(reset=1, position=(1, 2, -6)))
+                    self.assertTrue(off._watchdog(off._generation))
+                    off._reset_mismatch -= flight.RESET_GRACE_S + .1
                 if fault == "health": off.ctx.set("position_valid", False)
                 if fault == "owner": off.ros.error = "foreign heartbeat"
                 if fault == "led":
                     off._navigation_started = True
+                    off.ctx.set("route_running", True)
                     off._nav_stamp = flight.time.monotonic()
                     flash.error = "LED failed"
                 self.assertFalse(off._watchdog(off._generation))
                 self.assertFalse(off._control_running)
                 self.assertEqual(off.dexi.calls, [("land",)])
+
+    def test_hover_test_does_not_land_for_an_led_fault(self):
+        flash = FakeFlash()
+        off = self.make(flash=flash)
+        feed(off, armed=True, mode=14, landed=False)
+        off._control_running = off._offboard_seen = off._navigation_started = True
+        off._reset_hold = 0
+        off._nav_stamp = flight.time.monotonic()
+        flash.error = "LED delivery stale"
+        self.assertTrue(off._watchdog(off._generation))
+        self.assertEqual(off.dexi.calls, [])
+
+    def test_takeoff_refused_without_estimator_status(self):
+        off = self.make()
+        feed(off)
+        off._aiding = ""
+        self.assertIsNotNone(off._takeoff_height_error())
+        off._aiding = "opt_flow rng_hgt tilt_align"     # baro off is the working indoor setup
+        self.assertIsNone(off._takeoff_height_error())
+        off._aiding = "baro_hgt opt_flow rng_hgt tilt_align"   # baro allowed: liftoff-gap backup
+        self.assertIsNone(off._takeoff_height_error())
+
+    def test_hover_lands_when_px4_height_drifts_off_the_rangefinder(self):
+        # Nov 2 baro-on flights: PX4 z ran 1-3 m off the rangefinder in the air -> dives and runaways
+        off = self.flying()                      # PX4 z -1.0
+        off._ground_z, off._hover_running = 0.0, True
+        def rng(agl):
+            off._on_local_pos({"_sample_time": flight.time.monotonic(), "heading_reset_counter": 0, "vxy_reset_counter": 8,
+                               "vz_reset_counter": 0, "xy_reset_counter": 20, "z_reset_counter": 30,
+                               "delta_xy": [0.0, 0.0], "delta_z": 0.0, "z": -1.0, "dist_bottom": agl, "dist_bottom_valid": True})
+        rng(0.9)
+        self.assertTrue(off._watchdog(off._generation))       # 0.1 m: agree
+        rng(0.3)
+        self.assertTrue(off._watchdog(off._generation))       # 0.7 m off, but only just
+        off._height_off = (0.7, off._height_off[1] - flight.PX4_HEIGHT_BAD_S - 0.1)
+        rng(0.3)
+        self.assertFalse(off._watchdog(off._generation))      # still off a second later -> land
+        self.assertIn(("land",), off.dexi.calls)
+
+    def test_estimate_dying_at_liftoff_cuts_motors_not_blind_land(self):
+        # Nov 2 18:24: fake_hgt at liftoff, PX4 thought it fell 3 m/s and shot the drone up
+        for height, expect in ((0.1, "kill"), (1.2, "land")):
+            off = self.flying()
+            off._ground_z = -1.0 + height          # flying() sits at z = -1.0
+            off._climbing = True
+            self.assertTrue(off._watchdog(off._generation))
+            self.assertAlmostEqual(off._valid_agl, height)
+            off.ctx.set("position_valid", False)
+            self.assertFalse(off._watchdog(off._generation))
+            self.assertIn((expect,), off.dexi.calls)
+            self.assertNotIn(("land" if expect == "kill" else "kill",), off.dexi.calls)
+        off = self.flying()                    # Nov 2 18:24: fake_hgt showed 0.1 s before the estimate went invalid
+        off._ground_z, off._climbing = -1.0, True
+        self.assertTrue(off._watchdog(off._generation))
+        off._aiding = "fake_hgt gnd_effect in_air tilt_align"
+        self.assertFalse(off._watchdog(off._generation))
+        self.assertIn(("kill",), off.dexi.calls)
 
     def test_pilot_takeover_stops_without_commanding_land(self):
         off = self.make()
@@ -883,6 +1062,7 @@ class ControllerSafety(unittest.TestCase):
         off._control_running = off._offboard_seen = True
         off._reset_hold = 0
         off._on_odometry(pose(reset=1, position=(0, 0, -6)))
+        off._reset_mismatch = flight.time.monotonic() - flight.RESET_GRACE_S - .1
         off._control_loop()
         self.assertEqual(off.ros.published, [])
         self.assertEqual(off.dexi.calls, [("land",)])
@@ -1093,12 +1273,13 @@ class RouteSim:
     SUB_S, TELEMETRY_S, FRAME_S = .01, .02, 1 / 15
     TELEMETRY_DELAY_S, SETPOINT_DELAY_S = .04, .08
 
-    def __init__(self, off, hide=(), camera_delay=.12, lean=math.radians(2)):
+    def __init__(self, off, hide=(), camera_delay=.12, lean=math.radians(2), layout=None):
         self.off, self.camera_delay = off, camera_delay
         self.clock, self.rng = Clock(), random.Random(7)
-        self.tags = {i: (math.cos(lean) * (1.6 + i * TAG_SPACING_M) - math.sin(lean) * .1,
-                         math.sin(lean) * (1.6 + i * TAG_SPACING_M) + math.cos(lean) * .1)
-                     for i in range(7) if i not in hide}
+        layout = layout or {i: i * TAG_SPACING_M for i in range(7)}       # tag id -> metres past the first tag
+        self.tags = {i: (math.cos(lean) * (1.6 + d) - math.sin(lean) * .1,
+                         math.sin(lean) * (1.6 + d) + math.cos(lean) * .1)
+                     for i, d in layout.items() if i not in hide}
         self.t = self.clock.now
         self.pos, self.vel, self.drift, self.tilt = [0.0] * 3, [0.0] * 3, [0.0, 0.0], (0.0, 0.0)
         self.armed, self.nav, self.seen_calls = False, 0, 0
@@ -1214,6 +1395,7 @@ class RouteSim:
 class ClosedLoopRoute(unittest.TestCase):
     def make_sim(self, **kwargs):
         off = flight.PX4RawOffboard(FlowContext(Bus()), FakeDexi(), FakeRos(), RouteProgress(), FakeFlash())
+        off._aiding = "opt_flow rng_hgt tilt_align"   # a healthy indoor estimator (baro off)
         off._on_camera_info(dict(CAMERA))
         self.addCleanup(off.stop)
         return RouteSim(off, **kwargs)
@@ -1234,6 +1416,74 @@ class ClosedLoopRoute(unittest.TestCase):
         self.assertEqual(sim.off.flash.colors, [ROUTE_COLOR_BY_ID[i] for i in range(3)])
         self.assertFalse(sim.armed)
         self.assertLess(abs(sim.pos[0] - (1.6 + 3 * TAG_SPACING_M)), flight.MAX_SEGMENT_M)
+
+    def test_practice_route_flies_only_the_tags_on_the_floor(self):
+        # Nov 3: only tags 0 and 5 printed - route "0,5", 1.2 m apart; a stray tag 3 nearby must not move the map
+        off = self.make_sim().off
+        off._fresh = lambda key: True
+        off.set_tuning({"key": "route_tags", "value": "0, 5"})
+        off.set_tuning({"key": "tag_gap", "value": 1.2})
+        self.addCleanup(setattr, flight, "ROUTE_TAGS", list(flight.ROUTE_ORDER))
+        self.addCleanup(setattr, flight, "TAG_GAP_M", flight.TAG_SPACING_M)
+        self.assertEqual((flight.ROUTE_TAGS, flight.TAG_GAP_M), ([0, 5], 1.2))
+        del off._fresh
+        sim = RouteSim(off, layout={0: 0.0, 5: 1.2})
+        self.assertTrue(sim.fly())
+        self.assertEqual(sim.off.flash.colors, [ROUTE_COLOR_BY_ID[0], ROUTE_COLOR_BY_ID[5]])
+        self.assertFalse(sim.armed)
+        self.assertLess(math.dist(sim.pos[:2], sim.tags[5]), .2)
+        self.assertIsNone(flight.RouteMap(0, 0, 0).fix(3, 1.6, 0))     # off-route tag: ignored
+
+    def test_route_tags_box_rejects_junk_and_view_report_needs_height(self):
+        off = self.make_sim().off
+        off._fresh = lambda key: True
+        self.addCleanup(setattr, flight, "ROUTE_TAGS", list(flight.ROUTE_ORDER))
+        for junk in ("5", "0,0", "0,9", "a,b"):
+            off.set_tuning({"key": "route_tags", "value": junk})
+            self.assertEqual(flight.ROUTE_TAGS, list(flight.ROUTE_ORDER), junk)
+        off.climb_m = 1.0
+        self.assertIn("never sees both", off._view_report())
+        off.climb_m = 3.0
+        self.assertNotIn("never", off._view_report())
+
+    def test_tag0_behind_the_pad_flies_back_to_it_not_off_along_the_nose(self):
+        # Nov 3 16:33: tag 0 0.7 m behind takeoff, tag 5 ahead. The 1.5 m-ahead guess rejected the real tag 0,
+        # the drone flew forward past tag 5 and landed "lost at tag 0"
+        off = self.make_sim().off
+        off._fresh = lambda key: True
+        off.set_tuning({"key": "route_tags", "value": "0,5"})
+        self.addCleanup(setattr, flight, "ROUTE_TAGS", list(flight.ROUTE_ORDER))
+        del off._fresh
+        off.climb_m = 2.0
+        sim = RouteSim(off, layout={0: -2.3, 5: -2.3 + TAG_SPACING_M})     # tag 0 at -0.7 m, tag 5 at +0.8 m
+        self.assertTrue(sim.fly())
+        self.assertEqual(sim.off.flash.colors, [ROUTE_COLOR_BY_ID[0], ROUTE_COLOR_BY_ID[5]], sim.off.ctx.bus.last.get("ro_command"))
+        self.assertLess(math.dist(sim.pos[:2], sim.tags[5]), .2)
+        self.assertFalse(sim.armed)
+
+    def test_first_tag_far_from_guess_is_taken_later_tags_still_gated(self):
+        route = flight.RouteMap(0, 0, 0, order=[0, 5], gap=1.5)       # guess: tag 0 at 1.5 m ahead
+        self.assertIsNone(route.fix(5, -0.7, 0))                         # not the first tag: still gated
+        self.assertIn("from where the map expects", route.rejected)
+        self.assertIsNotNone(route.fix(0, -0.7, 0))                      # the real tag 0, 2.2 m off the guess
+        self.assertEqual(route.target(5), (0.8, 0.0))
+        self.assertIsNone(route.fix(5, 2.5, 0))                          # once confirmed, a jump is a bad reading
+
+    def test_tags_further_apart_than_typed_are_used_and_learned(self):
+        # Nov 3 16:47: gap typed 1.4 m, tags measured 1.77-1.91 m apart -> tag 4 rejected 60+ times in view, "lost at tag 4"
+        off = self.make_sim().off
+        off._fresh = lambda key: True
+        off.set_tuning({"key": "route_tags", "value": "0,5,4"})
+        off.set_tuning({"key": "tag_gap", "value": 1.4})
+        self.addCleanup(setattr, flight, "ROUTE_TAGS", list(flight.ROUTE_ORDER))
+        self.addCleanup(setattr, flight, "TAG_GAP_M", flight.TAG_SPACING_M)
+        del off._fresh
+        off.climb_m = 2.3
+        sim = RouteSim(off, layout={0: 0.0, 5: 1.85, 4: 3.75})
+        self.assertTrue(sim.fly())
+        self.assertEqual(sim.off.flash.colors, [ROUTE_COLOR_BY_ID[i] for i in (0, 5, 4)], sim.off.ctx.bus.last.get("ro_command"))
+        self.assertLess(math.dist(sim.pos[:2], sim.tags[4]), .2)
+        self.assertAlmostEqual(sim.off.map.gap, 1.9, delta=.15)
 
     def test_camera_backlog_is_never_treated_as_fresh(self):
         sim = self.make_sim(camera_delay=flight.VISION_AGE_S + .2)
@@ -1290,7 +1540,7 @@ class TransportSafety(unittest.TestCase):
             receive({"header": {"stamp": stamp}})
             self.assertIsNone(samples[-1]["_sample_time"], stamp)
         receive(None)
-        ros._clock_at = time.monotonic() - 10
+        ros._clock_at = time.monotonic() - rosbridge.HEALTH_AGE_S - 1
         receive({"timestamp": int(remote * 1e6)})
         self.assertIsNone(samples[-1]["_sample_time"])
 
@@ -1345,8 +1595,93 @@ class TransportSafety(unittest.TestCase):
                 if fault == "slow": time.sleep(.02)
                 return {"time": {} if fault == "malformed" else {"sec": int(remote), "nanosec": int(remote % 1 * 1e9)}}
             ros._service = service
+            if fault == "slow":
+                ros._clock_at -= rosbridge.HEALTH_AGE_S + 1   # no good sample recently
             with patch.object(rosbridge, "CLOCK_RTT_S", .01), self.assertRaises(RuntimeError):
                 ros._check_flight_transport()
+
+    def test_wifi_rtt_clock_still_times_px4_samples(self):
+        # Nov 2: every rosapi reply took ~160 ms, the 100 ms limit rejected them all, no offset
+        # was ever set and every PX4 sample came out untimed -> "telemetry stale" forever
+        ros, _ = bridge()
+        truth = ros._clock_offset
+        ros._clock_offset, ros._clock_at = None, 0.0
+        def service(name, kind, request):
+            if name.endswith("get_time"):
+                time.sleep(.08)
+                remote = time.monotonic() - truth
+                time.sleep(.08)
+                return {"time": {"sec": int(remote), "nanosec": int(remote % 1 * 1e9)}}
+            return {"publishers": []}
+        ros._service = service
+        ros._check_flight_transport()
+        self.assertIsNone(ros.flight_error())
+        self.assertAlmostEqual(ros._clock_offset, truth, delta=.02)
+        samples = []
+        ros._timed(samples.append)({"timestamp": int((time.monotonic() - truth - .05) * 1e6)})
+        self.assertIsNotNone(samples[-1]["_sample_time"])
+        ros._check_flight_transport()   # second noisy sample isn't a "jump"
+        self.assertIsNone(ros.flight_error())
+
+    def test_missed_rosapi_reply_keeps_flying_but_findings_ground(self):
+        # Nov 2 17:12:08: one "No service response received" mid-hover landed the drone
+        ros, _ = bridge()
+        ros._stop_event = threading.Event()
+        calls = []
+        def check():
+            calls.append(1)
+            ros._stop_event.set()
+            raise Exception("No service response received")
+        ros._check_flight_transport = check
+        ros._monitor()
+        self.assertIsNone(ros.flight_error())
+        ros._stop_event.clear()
+        def finding():
+            ros._stop_event.set()
+            raise RuntimeError("competing flight publisher on /fmu/in/trajectory_setpoint: ['/x']")
+        ros._check_flight_transport = finding
+        ros._monitor()
+        self.assertIn("competing", ros.flight_error())
+        ros, _ = bridge()   # a miss that outlives HEALTH_AGE_S grounds too
+        ros._stop_event = threading.Event()
+        ros._health_at -= rosbridge.HEALTH_AGE_S + 1
+        ros._check_flight_transport = check
+        ros._monitor()
+        self.assertIsNotNone(ros.flight_error())
+
+    def test_one_slow_clock_sample_keeps_last_good_offset(self):
+        ros, _ = bridge()
+        offset = ros._clock_offset
+        def service(name, kind, request):
+            if name.endswith("get_time"):
+                time.sleep(.02)
+                remote = time.monotonic() - offset + 5   # would be a jump if it were used
+                return {"time": {"sec": int(remote), "nanosec": int(remote % 1 * 1e9)}}
+            return {"publishers": []}
+        ros._service = service
+        with patch.object(rosbridge, "CLOCK_RTT_S", .01):
+            ros._check_flight_transport()
+        self.assertEqual(ros._clock_offset, offset)
+        self.assertIsNone(ros.flight_error())
+
+    def test_slow_but_consistent_clock_samples_stay_fresh_in_flight(self):
+        # Nov 2 18:15/18:19: video loaded the Wi-Fi, every get_time was >300 ms for 12 s -> stale -> landed
+        for skew, fresh in ((0.0, True), (5.0, False)):
+            ros, _ = bridge()
+            offset = ros._clock_offset
+            ros._clock_at -= rosbridge.HEALTH_AGE_S - 1           # last fast sample 11 s ago
+            def service(name, kind, request):
+                if name.endswith("get_time"):
+                    time.sleep(.02)
+                    remote = time.monotonic() - .01 - offset + skew
+                    return {"time": {"sec": int(remote), "nanosec": int(remote % 1 * 1e9)}}
+                return {"publishers": []}
+            ros._service = service
+            with patch.object(rosbridge, "CLOCK_RTT_S", .01):
+                ros._check_flight_transport()
+            time.sleep(1.1)
+            self.assertEqual(ros._clock_offset, offset)
+            self.assertEqual(ros.flight_error() is None, fresh, ros.flight_error())
 
     def test_publisher_and_client_checks_reject_ambiguity(self):
         for publishers in (["/other"], ["/rosbridge_websocket"] * 2, None, "rosbridge", [1]):

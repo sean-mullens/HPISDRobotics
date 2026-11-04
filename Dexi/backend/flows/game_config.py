@@ -42,7 +42,8 @@ class RouteProgress:
         self._order = list(order or ROUTE_ORDER)
         self.reset()
 
-    def reset(self, autonomous=True):
+    def reset(self, autonomous=True, order=None):
+        self._order = list(order or self._order)
         self._index = 0
         self.autonomous = autonomous
 
