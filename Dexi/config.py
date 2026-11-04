@@ -9,7 +9,7 @@ DASHBOARD_PORT = 1881             # local dashboard port
 
 # ------==== [FEATURES] ====------
 ENABLE_VISION = True              # camera detection; the camera still displays when off
-ENABLE_PX4 = False               # opt in only after the documented SITL/props-off acceptance gates
+ENABLE_PX4 = True               # opt in only after the documented SITL/props-off acceptance gates
 USE_FAKE_CAMERA = False           # synthetic targets for desk testing without the drone
 OPEN_BROWSER = True               # open the dashboard when main.py starts
 DEBUG_LOGGING = True              # include per-command details in log.txt
