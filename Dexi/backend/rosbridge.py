@@ -30,9 +30,18 @@ PX4_QOS = {
 }
 FLIGHT_TOPICS = ("/fmu/in/offboard_control_mode", "/fmu/in/trajectory_setpoint")
 ROSBRIDGE_NODE = "/rosbridge_websocket"
-HEALTH_AGE_S = 2.0
-CLOCK_RTT_S = 0.10
-CLOCK_JUMP_S = 0.10
+# every rosapi call makes rosbridge create + destroy a ROS service client, and each of those is a
+# DDS discovery broadcast every node on the Pi has to process. at 6 calls/s (Oct 8 - Nov 2) that
+# slowly choked rosbridge: PX4 topics went silent, then the websocket froze. 3 calls / 5 s is plenty
+# for clock drift (two crystals drift <1 ms in 12 s) and catches a competing publisher before takeoff.
+CHECK_PERIOD_S = 5.0
+RETRY_PERIOD_S = 0.5        # while unhealthy: get the gate open fast, then back off to CHECK_PERIOD_S
+HEALTH_AGE_S = 12.0         # > 2 check periods, so one slow/missed check doesn't ground the drone
+# a rosapi call over DEXI Wi-Fi is usually 120-200 ms (rosbridge builds a client per call). 100 ms
+# rejected almost every sample -> no offset -> every PX4 sample untimed -> "telemetry stale" (Nov 2).
+# offset error <= RTT/2 and is subtracted from sample ages; PX4 clamps future command stamps to now.
+CLOCK_RTT_S = 0.30
+CLOCK_JUMP_S = 0.10         # plus both samples' RTT/2 - noise isn't a jump
 SAMPLE_AGE_S = 1.0
 SEND_TIMEOUT_S = 0.20       # expire reactor backlog instead of replaying old commands
 
@@ -120,7 +129,8 @@ class RosBridge:
         if time.monotonic() - self._clock_at > HEALTH_AGE_S:
             return "ROS clock check stale"
         if not self.connected or time.monotonic() - self._health_at > HEALTH_AGE_S:
-            return "ROS clock/publisher check stale"
+            # the monitor's exception text is the actual reason (competing publisher, rosapi timeout...)
+            return f"ROS clock/publisher check stale: {self._flight_error or 'no check yet'}"
         return self._flight_error
 
     def _service(self, name, kind, request):
@@ -134,18 +144,27 @@ class RosBridge:
         remote = self._stamp(result)
         if remote is None:
             raise RuntimeError("ROS clock invalid")
-        if end - start > CLOCK_RTT_S:
-            raise RuntimeError("ROS clock uncertainty too large")
-        offset = (start + end) / 2 - remote
-        if self._clock_offset is not None and abs(offset - self._clock_offset) > CLOCK_JUMP_S:
-            self._clock_offset = None
-            self._clock_at = 0.0
-            raise RuntimeError("ROS clock jumped")
         if epoch != self._epoch or not self.connected:
             raise RuntimeError("ROS reconnected during clock check")
-        self._clock_offset = offset
-        self._clock_uncertainty = (end - start) / 2
-        self._clock_at = end
+        if end - start > CLOCK_RTT_S:
+            # a Wi-Fi hiccup is a bad measurement, not a bad clock: keep the last good offset.
+            # a slow sample still bounds the clock to +/- rtt/2 - if the held offset sits inside
+            # that, the clock hasn't jumped, so it stays fresh (Nov 2 18:15/18:19: video loads
+            # the Wi-Fi in flight, every sample was slow for 12 s -> "ROS clock check stale" landing)
+            held = self._clock_offset
+            if held is not None and end - self._clock_at <= HEALTH_AGE_S and abs((start + end) / 2 - remote - held) <= CLOCK_JUMP_S + self._clock_uncertainty + (end - start) / 2:
+                self._clock_at = end
+            elif held is None or end - self._clock_at > HEALTH_AGE_S:
+                raise RuntimeError(f"ROS clock uncertainty too large ({(end - start) * 1000:.0f} ms round trip, limit {CLOCK_RTT_S * 1000:.0f} ms)")
+        else:
+            offset = (start + end) / 2 - remote
+            if self._clock_offset is not None and abs(offset - self._clock_offset) > CLOCK_JUMP_S + self._clock_uncertainty + (end - start) / 2:
+                self._clock_offset = None
+                self._clock_at = 0.0
+                raise RuntimeError("ROS clock jumped")
+            self._clock_offset = offset
+            self._clock_uncertainty = (end - start) / 2
+            self._clock_at = end
         if self._client_count != 1:
             raise RuntimeError("exclusive rosbridge connection unconfirmed (close other ROS clients)")
         for topic in FLIGHT_TOPICS:
@@ -161,15 +180,31 @@ class RosBridge:
         self._health_at = time.monotonic()
 
     def _monitor(self):
+        logged = "unset"
         while not self._stop_event.is_set():
+            retry = False
             try:
                 if not self.connected:
                     raise RuntimeError("ROS disconnected")
                 self._check_flight_transport()
-            except Exception as exc:
+            except RuntimeError as exc:   # a real finding (competing publisher, clock jump, ownership) - ground now
                 self._flight_error = str(exc)
                 self._health_at = 0.0
-            self._stop_event.wait(0.5)
+            except Exception as exc:
+                # a dropped/slow rosapi reply isn't a finding: keep the last good check until it ages
+                # past HEALTH_AGE_S (Nov 2 17:12:08 - one "No service response received" landed it)
+                retry = True
+                age = time.monotonic() - self._health_at
+                last = f"last good {age:.1f} s ago" if self._health_at else "no good check yet"   # was "448464 s ago"
+                log.info(f"flight transport: check missed ({type(exc).__name__}: {exc}), {last}")
+                if age > HEALTH_AGE_S:
+                    self._flight_error = f"{type(exc).__name__}: {exc}"
+            state = self.flight_error()          # what the flight gate actually sees, stale clock included
+            if state != logged:   # log.txt is how we debug off DEXI Wi-Fi - keep the timeline
+                logged = state
+                rtt = f" (clock +/-{self._clock_uncertainty * 1000:.0f} ms)" if state is None else ""
+                log.info(f"flight transport: {state or 'OK'}{rtt}")
+            self._stop_event.wait(RETRY_PERIOD_S if self._flight_error or retry else CHECK_PERIOD_S)
 
     @staticmethod
     def _stamp(stamp):
