@@ -1,26 +1,40 @@
 """rosbridge websocket client.
 
-The Node-RED backup reached ROS 2 through rosbridge. The AVR drone runs the same
-DroneBlocks stack as the DEXI (a Compute Kit retrofit onto a pre-2025 airframe),
-so the `ros2-*` nodes are the same ones; every `ros2-websocket-server` in
-AVRNodeBackup.json is `ws://192.168.4.1:9090`. This wraps `roslibpy`, the direct
-Python equivalent, and degrades to a logging no-op when the bridge is
-unreachable so the dashboard still runs.
+The Node-RED backup reached ROS 2 through rosbridge (the DEXI `ros2-*` nodes wrap
+roslib; every `ros2-websocket-server` in the backup is `ws://192.168.4.1:9090`).
+This wraps `roslibpy`, the direct Python equivalent, and degrades to a logging
+no-op when the bridge is unreachable so the dashboard still runs.
 
-URL comes from ROS2_WEBSOCKET_URL (default ws://192.168.4.1:9090), same as the backup.
+The URL comes from config.py.
 """
-import os
-from collections.abc import Mapping
+import json
+import math
 import threading
+import time
 from collections import deque
 from urllib.parse import urlparse
 
 import roslibpy
+from roslibpy.core import MessageEncoder
+from twisted.internet import reactor
+from twisted.python.threadable import isInIOThread
 
+from config import ROSBRIDGE_URL
 from logsetup import get_logger
 
-DEFAULT_URL = "ws://192.168.4.1:9090"
+DEFAULT_URL = ROSBRIDGE_URL
 log = get_logger("ros")
+PX4_QOS = {
+    "history": "keep_last", "depth": 1,
+    "reliability": "best_effort", "durability": "transient_local",
+}
+FLIGHT_TOPICS = ("/fmu/in/offboard_control_mode", "/fmu/in/trajectory_setpoint")
+ROSBRIDGE_NODE = "/rosbridge_websocket"
+HEALTH_AGE_S = 2.0
+CLOCK_RTT_S = 0.10
+CLOCK_JUMP_S = 0.10
+SAMPLE_AGE_S = 1.0
+SEND_TIMEOUT_S = 0.20       # expire reactor backlog instead of replaying old commands
 
 
 def off_reactor(callback, name):
@@ -51,9 +65,27 @@ def off_reactor(callback, name):
     return enqueue
 
 
+def subscribe_topic(topic, callback, qos=None):
+    """roslibpy has no QoS argument yet; rosbridge does. PX4 output silently
+    disappears behind rosbridge's reliable default without this profile."""
+    if not qos:
+        topic.subscribe(callback)
+        return
+    if topic._subscribe_id:
+        return
+    topic._subscribe_id = f"subscribe:{topic.name}:{topic.ros.id_counter}"
+    topic.ros.on(topic.name, callback)
+    topic._connect_topic(roslibpy.Message({
+        "op": "subscribe", "id": topic._subscribe_id,
+        "type": topic.message_type, "topic": topic.name,
+        "compression": topic.compression, "throttle_rate": topic.throttle_rate,
+        "queue_length": topic.queue_length, "qos": qos,
+    }))
+
+
 class RosBridge:
     def __init__(self, url=None):
-        url = url or os.environ.get("ROS2_WEBSOCKET_URL", DEFAULT_URL)
+        url = url or DEFAULT_URL
         parsed = urlparse(url)
         self.host = parsed.hostname or "192.168.4.1"
         self.port = parsed.port or 9090
@@ -63,6 +95,120 @@ class RosBridge:
         self._type_cache = {}
         self._lock = threading.Lock()
         self._offline_logged = set()   # topics/services already logged while offline
+        self._stop_event = threading.Event()
+        self._clock_offset = None
+        self._clock_uncertainty = 0.0
+        self._clock_at = 0.0
+        self._epoch = 0
+        self._client_count = None
+        self._health_at = 0.0
+        self._flight_error = "waiting for ROS clock and publisher check"
+        self._client.on("close", self._disconnected)
+
+    def _disconnected(self, *args):
+        self._epoch += 1
+        self._clock_offset = None
+        self._clock_at = 0.0
+        self._client_count = None
+        self._health_at = 0.0
+        self._flight_error = "ROS disconnected - prepare again"
+        self._pubs.clear()
+
+    def flight_error(self):
+        if self._client_count != 1:
+            return "exclusive rosbridge connection unconfirmed (close other ROS clients)"
+        if time.monotonic() - self._clock_at > HEALTH_AGE_S:
+            return "ROS clock check stale"
+        if not self.connected or time.monotonic() - self._health_at > HEALTH_AGE_S:
+            # the monitor's exception text is the actual reason (competing publisher, rosapi timeout...)
+            return f"ROS clock/publisher check stale: {self._flight_error or 'no check yet'}"
+        return self._flight_error
+
+    def _service(self, name, kind, request):
+        return roslibpy.Service(self._client, name, kind).call(roslibpy.ServiceRequest(request), timeout=0.5)
+
+    def _check_flight_transport(self):
+        epoch = self._epoch
+        start = time.monotonic()
+        result = self._service("/rosapi/get_time", "rosapi_msgs/srv/GetTime", {})["time"]
+        end = time.monotonic()
+        remote = self._stamp(result)
+        if remote is None:
+            raise RuntimeError("ROS clock invalid")
+        if end - start > CLOCK_RTT_S:
+            raise RuntimeError(f"ROS clock uncertainty too large ({(end - start) * 1000:.0f} ms round trip, limit {CLOCK_RTT_S * 1000:.0f} ms)")
+        offset = (start + end) / 2 - remote
+        if self._clock_offset is not None and abs(offset - self._clock_offset) > CLOCK_JUMP_S:
+            self._clock_offset = None
+            self._clock_at = 0.0
+            raise RuntimeError("ROS clock jumped")
+        if epoch != self._epoch or not self.connected:
+            raise RuntimeError("ROS reconnected during clock check")
+        self._clock_offset = offset
+        self._clock_uncertainty = (end - start) / 2
+        self._clock_at = end
+        if self._client_count != 1:
+            raise RuntimeError("exclusive rosbridge connection unconfirmed (close other ROS clients)")
+        for topic in FLIGHT_TOPICS:
+            publishers = self._service("/rosapi/publishers", "rosapi_msgs/srv/Publishers", {"topic": topic})["publishers"]
+            if not isinstance(publishers, list) or any(not isinstance(p, str) for p in publishers):
+                raise RuntimeError(f"invalid publisher check for {topic}")
+            foreign = [p for p in publishers if p != ROSBRIDGE_NODE]
+            if foreign or len(publishers) > 1:
+                raise RuntimeError(f"competing flight publisher on {topic}: {publishers}")
+        if epoch != self._epoch or not self.connected or self._client_count != 1:
+            raise RuntimeError("ROS ownership changed during publisher check")
+        self._flight_error = None
+        self._health_at = time.monotonic()
+
+    def _monitor(self):
+        while not self._stop_event.is_set():
+            try:
+                if not self.connected:
+                    raise RuntimeError("ROS disconnected")
+                self._check_flight_transport()
+            except Exception as exc:
+                self._flight_error = str(exc)
+                self._health_at = 0.0
+            self._stop_event.wait(0.5)
+
+    @staticmethod
+    def _stamp(stamp):
+        if not isinstance(stamp, dict):
+            return None
+        sec, ns = stamp.get("sec"), stamp.get("nanosec")
+        if type(sec) is not int or type(ns) is not int or sec < 0 or not 0 <= ns < 1_000_000_000:
+            return None
+        return sec + ns / 1e9 if sec or ns else None
+
+    def _timed(self, callback):
+        last_remote = None
+        epoch = self._epoch
+        def receive(payload):
+            nonlocal last_remote, epoch
+            if not isinstance(payload, dict):
+                return
+            payload = dict(payload)
+            now = time.monotonic()
+            if epoch != self._epoch:
+                epoch, last_remote = self._epoch, None
+            # DDS translates PX4 timestamps to ROS time when UXRCE_DDS_SYNCT=1.
+            # Never infer a boot-clock offset from arrival: it would freshen replay.
+            sample = payload.get("timestamp_sample", payload.get("timestamp"))
+            header = payload.get("header")
+            remote = self._stamp(header.get("stamp")) if isinstance(header, dict) else (
+                sample / 1e6 if type(sample) in (int, float) and math.isfinite(sample) and sample > 0 else None)
+            offset = self._clock_offset
+            payload["_sample_time"] = None
+            payload["_received_time"] = now
+            payload["_source_time"] = remote
+            if remote is not None and offset is not None and now - self._clock_at <= HEALTH_AGE_S:
+                captured = remote + offset - self._clock_uncertainty
+                if 0 <= now - captured <= SAMPLE_AGE_S and (last_remote is None or remote > last_remote):
+                    payload["_sample_time"] = captured
+                    last_remote = remote
+            callback(payload)
+        return receive
 
     def _log_offline(self, key, msg):
         # a 10 Hz heartbeat loop with no bridge would flood the console; log once.
@@ -79,8 +225,18 @@ class RosBridge:
             self._client.run(timeout=5)
         except Exception as exc:
             log.warning(f"bridge not up ({exc}); retrying in background")
+        threading.Thread(target=self._monitor, daemon=True).start()
+        count_topic = roslibpy.Topic(self._client, "/client_count", "std_msgs/msg/Int32")
+        subscribe_topic(count_topic, self._on_client_count,
+                        {"history": "keep_last", "depth": 1, "reliability": "reliable", "durability": "transient_local"})
+        self._topics["/client_count"] = count_topic
+
+    def _on_client_count(self, payload):
+        count = payload.get("data") if isinstance(payload, dict) else None
+        self._client_count = count if type(count) is int and count >= 0 else None
 
     def stop(self):
+        self._stop_event.set()
         try:
             self._client.terminate()
         except Exception:
@@ -97,7 +253,7 @@ class RosBridge:
             return self._type_cache[name]
         if not self.connected:
             return None
-        svc = roslibpy.Service(self._client, "/rosapi/topic_type", "rosapi/TopicType")
+        svc = roslibpy.Service(self._client, "/rosapi/topic_type", "rosapi_msgs/srv/TopicType")
         result = {}
         done = threading.Event()
         svc.call(roslibpy.ServiceRequest({"topic": name}),
@@ -115,13 +271,15 @@ class RosBridge:
         throttle_rate (ms) ports the backup's 1 msg/s `delay` rate limiters.
         """
         def attach():
+            if self._stop_event.is_set():
+                return
             mtype = message_type or self._type_cache.get(name) or self._topic_type(name)
             if not mtype:
                 self._retry(attach)
                 return
             topic = roslibpy.Topic(self._client, name, mtype,
                                    throttle_rate=throttle_rate, queue_length=1)
-            topic.subscribe(off_reactor(callback, name))
+            subscribe_topic(topic, self._timed(off_reactor(callback, name)), PX4_QOS if name.startswith("/fmu/out/") else None)
             with self._lock:
                 self._topics[name] = topic
             log.info(f"subscribed {name} ({mtype})")
@@ -141,37 +299,44 @@ class RosBridge:
     def publish(self, name, message_type, message):
         """Port of the `ros2-publish` nodes (e.g. /fmu/in/vehicle_command)."""
         if not self.connected:
-            raise RuntimeError("rosbridge disconnected; command not sent")
-        with self._lock:
-            pub = self._pubs.get(name)
-            if pub is None:
-                pub = roslibpy.Topic(self._client, name, message_type)
-                pub.advertise()
-                self._pubs[name] = pub
-        if not self.connected:
-            raise RuntimeError("rosbridge disconnected; command not sent")
-        # Never queue a flight command to replay after reconnect.
-        protocol = self._client.factory._proto
-        if protocol is None:
-            raise RuntimeError("rosbridge disconnected; command not sent")
-        protocol.send_ros_message(roslibpy.Message({"op": "publish", "topic": name, "msg": message}))
-
-    def call_service(self, service_name, service_type, request, callback=None):
-        """Require a bounded service acknowledgement; never report a no-op as delivered."""
-        if not self.connected:
-            raise RuntimeError("rosbridge disconnected; actuator command not sent")
-        svc = roslibpy.Service(self._client, service_name, service_type)
-        result = svc.call(roslibpy.ServiceRequest(request or {}), timeout=2)
-        if not isinstance(result, Mapping) or result.get("success") is not True:
-            raise RuntimeError(f"actuator service did not confirm success: {result}")
-        if callback:
-            callback(result)
-        return result
-
-    def call_dexi(self, payload, callback=None):
-        """Accept the {serviceName, serviceType, serviceRequest} dict the DEXI
-        `led` / `write-gpio` nodes produced."""
-        log.debug(f"call_dexi {payload['serviceName']} <- {payload.get('serviceRequest', {})}  "
-             f"(bridge connected: {self.connected})")
-        return self.call_service(payload["serviceName"], payload["serviceType"],
-                          payload.get("serviceRequest", {}), callback)
+            raise ConnectionError("flight command not sent: rosbridge disconnected")
+        message = dict(message)
+        if name.startswith("/fmu/in/"):
+            offset = self._clock_offset
+            fresh = offset is not None and time.monotonic() - self._clock_at <= HEALTH_AGE_S
+            emergency = message.get("command") == 21 or (message.get("command") == 400 and message.get("param1") == 0)
+            if not fresh and not emergency:
+                raise ConnectionError("flight command not sent: ROS clock unconfirmed")
+            # PX4's DDS deserializer replaces zero with its current hrt time.
+            # Emergency acceptance still needs fresh telemetry confirmation.
+            message["timestamp"] = int((time.monotonic() - offset) * 1e6) if fresh else 0
+        # Topic.publish queues on reconnect; send_ros_message swallows errors.
+        # Bind the write to this protocol and expire it before any later action.
+        proto = self._client.factory._proto
+        if proto is None:
+            raise ConnectionError("rosbridge disconnected before send")
+        epoch = self._epoch
+        deadline = time.monotonic() + SEND_TIMEOUT_S
+        done = threading.Event()
+        errors = []
+        def send():
+            try:
+                if time.monotonic() >= deadline or epoch != self._epoch or not self.connected or proto is not self._client.factory._proto:
+                    raise ConnectionError("flight send expired or connection changed")
+                if name not in self._pubs:
+                    proto.sendMessage(json.dumps({"op": "advertise", "topic": name, "type": message_type,
+                                                  "latch": False, "queue_size": 1}).encode())
+                    self._pubs[name] = message_type
+                proto.sendMessage(json.dumps({"op": "publish", "topic": name, "msg": message, "latch": False}, cls=MessageEncoder).encode())
+            except Exception as exc:
+                errors.append(exc)
+            finally:
+                done.set()
+        if isInIOThread():
+            send()
+        else:
+            reactor.callFromThread(send)
+        if not done.wait(SEND_TIMEOUT_S):
+            raise TimeoutError("flight send expired in ROS event loop")
+        if errors:
+            raise ConnectionError(f"flight command not sent: {errors[0]}") from errors[0]

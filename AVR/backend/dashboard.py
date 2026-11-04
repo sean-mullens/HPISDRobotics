@@ -3,8 +3,8 @@
 Flask + server-sent events. Buttons/switches POST to /action; text, gauge, LED
 and camera widgets update live from the Bus over /events.
 
-Sections marked (disabled) port tabs that were disabled in the backup - their
-flows only `.start()` when AVR_ALL=1.
+Sections marked disabled port tabs that were disabled in the backup. Enable
+their flows with ENABLE_PX4 in config.py.
 """
 import json
 import queue
@@ -19,7 +19,14 @@ from logsetup import get_logger
 
 log = get_logger("dash")
 
-PAGE = (Path(__file__).resolve().parent.parent / "frontend" / "dashboard.html").read_text()
+FRONTEND = Path(__file__).resolve().parent.parent / "frontend"
+
+
+def _page(name):
+    """Re-read per request. Caching it at import means every frontend edit
+    edit needs a backend restart to show up - a whole afternoon of "why isn't
+    my change appearing". One small disk read per page load is cheaper."""
+    return (FRONTEND / name).read_text()
 
 
 
@@ -33,14 +40,18 @@ class Dashboard:
         self._clients_lock = threading.Lock()
         self._last = {}
         self.app = Flask(__name__)
-        self.app.add_url_rule("/", "index", lambda: PAGE)
+        self.app.add_url_rule("/", "index", lambda: _page("dashboard.html"))
+        self.app.add_url_rule("/debug", "debug", lambda: _page("debug.html"))
         self.app.add_url_rule("/action", "action", self._action, methods=["POST"])
         self.app.add_url_rule("/events", "events", self._events)
         bus.on("*", self._fanout)
         log.info(f"handlers registered: {sorted(self.handlers)}")
 
     def _action(self):
-        body = request.get_json(force=True, silent=True)
+        if request.remote_addr not in {"127.0.0.1", "::1"}:
+            log.warning(f"refused non-local dashboard action from {request.remote_addr}")
+            return ("dashboard actions require localhost", 403)
+        body = request.get_json(silent=True)
         if not isinstance(body, dict) or not isinstance(body.get("action"), str):
             return ("expected an action object", 400)
         action, value = body.get("action"), body.get("value")

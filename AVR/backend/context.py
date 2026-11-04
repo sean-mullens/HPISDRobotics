@@ -1,6 +1,6 @@
 """Shared runtime plumbing for the ported flows.
 
-Node-RED gave every tab a "flow context" (get/set/keys) and a comms channel to
+Node-RED gave every tab a "flow context" (get/set) and a comms channel to
 the dashboard. This reproduces both with a dict and a pub/sub bus.
 """
 import threading
@@ -12,7 +12,7 @@ log = get_logger("bus")
 
 
 class FlowContext:
-    """One per ported tab. Mirrors Node-RED's `flow.get/set/keys`."""
+    """One per ported tab. Mirrors Node-RED's `flow.get/set`."""
 
     def __init__(self, bus):
         self._vars = {}
@@ -26,14 +26,6 @@ class FlowContext:
     def set(self, key, value):
         with self._lock:
             self._vars[key] = value
-
-    def keys(self):
-        with self._lock:
-            return list(self._vars)
-
-    def snapshot(self):
-        with self._lock:
-            return dict(self._vars)
 
 
 class Bus:

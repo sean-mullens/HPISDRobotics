@@ -1,13 +1,7 @@
-"""Tab: "Flash LED New" (AVRNodeBackup.json, enabled).
+"""Tab: "Flash LED Controller" (backup id 4b287ca4272a90f1, enabled).
 
-The AVR tab only had red/green/blue/magenta and no arbitration; this is the
-DEXI backup's later "Flash LED Controller" design, which the 2026 route needs
-(7 colours, and the AprilTag / YOLO / mission-image scanners all competing for
-one ring).
-
-Arbitrates the LED ring between six "callers" - the manual red/green/blue/aura
-dashboard switches plus the AprilTag and YOLO scanners (Node-RED `link in`
-nodes, here `set_external`). The backup builds a flashing loop out of
+Arbitrates the LED ring between the manual dashboard switches plus the AprilTag
+and mission-image scanners. The backup builds a flashing loop out of
 switch + delayv + service-call nodes; that is a plain background loop,
 reproduced here as _FlashLoop.
 
@@ -19,8 +13,9 @@ import time
 
 MANUAL_PRIORITY = ["manual_red_state", "manual_green_state", "manual_blue_state",
                    "manual_yellow_state", "manual_orange_state", "manual_purple_state"]
-SOURCES = MANUAL_PRIORITY + ["manual_aura_state", "aprilTagState", "yoloState",
-                             "missionImageState"]
+# routeState sits ahead of the scanners: mid-route the LED must HOLD the last
+# checkpoint's colour, not follow whatever tag happens to be in frame
+SOURCES = MANUAL_PRIORITY + ["routeState", "manual_aura_state", "aprilTagState", "missionImageState"]
 DEFAULT_PERIOD_MS = 200
 
 
@@ -73,6 +68,7 @@ class FlashLedController:
         self.dexi = dexi
         self._lock = threading.RLock()
         self._error = ""
+        self._route_interrupted = False
         self._delivered_at = 0.0
         ctx.set("led_caller_statuses", {s: "black" for s in SOURCES})
         ctx.set("last_led_caller", "none")
@@ -84,10 +80,13 @@ class FlashLedController:
     def start(self):
         self._loop.start()
         self.ctx.bus.emit("flash_period", self.period_ms())
+        self._emit_switches()
 
     # -- caller update ("loop activator" function node) ------------------
     def update(self, source, color):
         with self._lock:
+            if source == "routeState":
+                self._route_interrupted = False
             previous_color = self.pick_color()
             statuses = self.ctx.get("led_caller_statuses")
             count = self.ctx.get("active_led_caller_count")
@@ -110,10 +109,16 @@ class FlashLedController:
             self.ctx.set("led_caller_statuses", statuses)
             if self.pick_color() != previous_color or self._error or not self._delivered_at:
                 self._set_ring(self.pick_color())
+            if self.pick_color() != "black" and not self.ctx.get("led_loop_state"):
+                self.ctx.set("led_loop_state", True)
+        # The blink loop emits flash_current_color once per phase, so it reads
+        # "blue, off, blue, off" - useless as a headline. This is the colour
+        # being signalled, independent of which half of the blink we're in.
+        self.ctx.bus.emit("flash_signal", self.pick_color())
         self._loop.kick()
 
     def set_external(self, source, color):
-        """AprilTag / YOLO scanner link-ins."""
+        """AprilTag / mission-image scanner link-ins."""
         self.update(source, color)
 
     # -- colour choice ("loop controller" function node) -------------
@@ -121,6 +126,8 @@ class FlashLedController:
         with self._lock:
             statuses = self.ctx.get("led_caller_statuses")
             last = self.ctx.get("last_led_caller")
+            if statuses["routeState"] != "black":
+                return statuses["routeState"]
             if last in MANUAL_PRIORITY:
                 return statuses[last]
             for caller in SOURCES:
@@ -132,6 +139,15 @@ class FlashLedController:
     def set_color_toggle(self, source, color, on):
         """ui_switch "Toggle Flash <colour>" -> "format message" function node."""
         self.update(source, color if on else "black")
+        self._emit_switches()
+
+    def _emit_switches(self):
+        """Publish which manual colours are on, so a reloaded dashboard shows the
+        real switch positions instead of seven unchecked boxes."""
+        statuses = self.ctx.get("led_caller_statuses")
+        self.ctx.bus.emit("flash_state", {
+            src.replace("manual_", "").replace("_state", ""): statuses[src] != "black"
+            for src in MANUAL_PRIORITY + ["manual_aura_state"]})
 
     def set_period(self, ms):
         """ui_slider "LED Flash Period (ms)"."""
@@ -143,11 +159,15 @@ class FlashLedController:
     def master_off(self):
         """ui_button "LED Loop Kill Switch"."""
         with self._lock:
+            if self.ctx.get("led_caller_statuses")["routeState"] != "black":
+                self._route_interrupted = True
             statuses = {s: "black" for s in SOURCES}
             self.ctx.set("led_caller_statuses", statuses)
             self.ctx.set("active_led_caller_count", 0)
             self.ctx.set("last_led_caller", "none")
             self._kill()
+        self.ctx.bus.emit("flash_signal", "black")
+        self._emit_switches()
 
     def restart(self):
         """ui_button "Restart LED Loop"."""
@@ -163,8 +183,12 @@ class FlashLedController:
         self._set_ring("black")
 
     def delivery_error(self):
+        if self._route_interrupted:
+            return "route LED signal interrupted by manual off"
         if self._error:
             return self._error
+        if self.pick_color() != "black" and not self.ctx.get("led_loop_state"):
+            return "LED flash loop stopped"
         if self.ctx.get("led_loop_state") and time.monotonic() - self._delivered_at > 3:
             return "LED delivery stale"
         return ""

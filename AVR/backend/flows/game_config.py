@@ -13,6 +13,9 @@ ROUTE_CHECKPOINTS = [
 ]
 ROUTE_COLOR_BY_ID = dict(ROUTE_CHECKPOINTS)
 ROUTE_ORDER = [tag_id for tag_id, _ in ROUTE_CHECKPOINTS]
+# 59" between neighbouring route tags, straight line (manual Fig. 56). The
+# autonomous route treats the tags as a map on this spacing.
+TAG_SPACING_M = 59 * 0.0254
 
 # Object Recognition -> LED Signal (Barrel/Barn/Freight Car images, Figure 15).
 MISSION_IMAGE_COLOR = {
