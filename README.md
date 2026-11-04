@@ -2,27 +2,28 @@
 
 Control code for three robots:
 
-- **`AVR/`** — the AVR drone: a pre-2025 AVR airframe with a DroneBlocks Compute
-  Kit. Python port of `AVR/backend/AVRNodeBackup.json` (all 21 Node-RED tabs).
+- **`AVR/`** — the AVR drone (DEXI-10 in the 2026 manual): a pre-2025 AVR airframe
+  with a DroneBlocks Compute Kit. Same software as `Dexi/` plus a payload panel
+  for Seeds, Barrels and Hay Bales.
 - **`Dexi/`** — the DEXI-5 drone. Python port of
   `Dexi/backend/DexiNodeBackup.json` (all 9 tabs).
 - **`RVR/`** — the Sphero RVR ground robot. A browser gamepad page streams
   controller input over a websocket to a Python backend that drives the RVR and
   an attached Arduino.
 
-Both drones run the same DroneBlocks ROS 2 stack, so `AVR/` and `Dexi/` are the
-same architecture with different flow sets: a laptop backend serving a
-single-page dashboard, and a `pi/` hardware agent that replaces Node-RED on the
-drone. Each has its own README with the full layout, calibration knobs and
+Both drones run the same DroneBlocks ROS 2 stack, so `AVR/` and `Dexi/` share
+one architecture: a laptop backend serving a single-page dashboard, and a `pi/`
+hardware agent that replaces Node-RED on the drone. Each has its own README with the full layout, calibration knobs and
 bring-up steps.
 
 ## AVR drone (`AVR/`)
 
 ```sh
-bash AVR/pi/install.sh                              # once per machine
-AVR_PI_URL=http://192.168.4.1:8088 python3 AVR/backend/main.py   # dashboard :1880
-python3 AVR/backend/test_avr.py                     # self-checks, no framework
-bash ~/AVR/pi/probe.sh                              # on the Pi: what this drone exposes
+cd AVR
+./install.sh                                        # once on the laptop
+./setup.sh                                          # once for a new/reimaged Pi
+python3 main.py                                     # dashboard :1880
+./update.sh                                         # after Pi-side changes
 ```
 
 ## DEXI drone (`Dexi/`)
