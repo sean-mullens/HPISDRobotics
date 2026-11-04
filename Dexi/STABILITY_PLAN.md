@@ -33,7 +33,14 @@ The course markers are **AprilTags**, not generic QR codes. The current detector
 
 ## Control rule
 
-At rest, aim for **zero measured horizontal motion and a fixed heading**. Small corrective velocity commands remain active while the camera detects position error. Hold the takeoff heading initially; tag-relative heading is a later option requiring a known marker orientation. In NED, yaw `0` points north; it does not mean “stop turning.” Read roll, pitch, and yaw from valid PX4 quaternions. Allow the small steady tilt needed to counter drift. Settling means low motion and angular rates, not exactly level attitude. All numerical thresholds below are provisional test targets, not validated flight settings.
+At rest, aim for **zero measured horizontal motion and a fixed heading**. The current
+controller uses bounded moving XYZ position targets, not velocity/NaN setpoints; any
+future velocity contract remains an unimplemented proposal until validated end-to-end.
+Hold the takeoff heading initially; tag-relative heading is a later option requiring a
+known marker orientation. In NED, yaw `0` points north; it does not mean “stop turning.”
+Read roll, pitch, and yaw from valid PX4 quaternions. Allow the small steady tilt needed
+to counter drift. Settling means low motion and angular rates, not exactly level attitude.
+All numerical thresholds below are provisional test targets, not validated flight settings.
 
 The backend should measure *actual tag-relative motion* as well as PX4 motion. If the camera sees the tag sliding while PX4 reports zero XY velocity, the camera is the fixed reference for the hold. The current `RouteMap.fix()` shifts the route map but does not correct PX4's estimate, and `_fly_to_tag()` can award a checkpoint before centering or advance after `CENTER_TIMEOUT_S`. Those are specific behaviors to change.
 
@@ -55,11 +62,17 @@ Tag detection must retain capture timestamp, ID, all four ordered corners, and f
 
 ## Control and transport contract
 
-Use one setpoint builder and publisher for all states. For visual centering/transit, use horizontal velocity and fixed local-NED height: `position = [NaN, NaN, z_hold]`, `velocity = [v_north, v_east, NaN]`, unused acceleration `NaN`, `yaw = yaw_hold`, and yaw-rate feedforward `0`. Set control flags consistently with the active height-position requirement. Validate this per-axis combination on the installed PX4/message version before flight. Takeoff/acquisition use XYZ position hold; transition with zero initial XY velocity, unchanged height/heading, and no retained finite XY position target.
+The implemented controller uses one publisher with `position=True`, `velocity=False`,
+and finite XYZ position/yaw targets for every state. Do not treat the historical
+velocity/NaN proposal below as active behavior. A future change to that contract needs a
+separate end-to-end SITL validation on the installed PX4/message version before flight.
 
 Convert horizontal body-forward/right demand to NED using current valid yaw: `north = forward*cos(yaw) - right*sin(yaw)` and `east = forward*sin(yaw) + right*cos(yaw)`. First project camera measurements into the horizontal plane. Validate pose/velocity frames, quaternion norm, and estimator reset counters. Unknown frames or a reset invalidate the old hold frame and require recovery instead of chasing old coordinates. [PX4 control semantics](https://docs.px4.io/main/en/flight_modes/offboard).
 
-NaN is required for unused PX4 axes but is not standard JSON. Inspect the actual received ROS/PX4 message after serialization in an integration test. Never substitute zero for an unused field. If rosbridge cannot preserve the contract, publish through a native ROS node on the Pi. [TrajectorySetpoint definition](https://docs.px4.io/main/en/msg_docs/TrajectorySetpoint).
+If velocity control is introduced later, NaN is required for unused PX4 axes but is not
+standard JSON. Inspect the actual received ROS/PX4 message after serialization in an
+integration test. Never substitute zero for an unused field. If rosbridge cannot preserve
+the contract, publish through a native ROS node on the Pi. [TrajectorySetpoint definition](https://docs.px4.io/main/en/msg_docs/TrajectorySetpoint).
 
 ## Capture-time vision
 
@@ -97,7 +110,7 @@ The existing route starts about 1.5 m before tag 0 (`HELIPAD_TO_TAG0_M`). A stri
 
 ## Controller ownership and telemetry
 
-Current architecture: the laptop's rosbridge node is the only allowed publisher, checked every 0.5 s through rosapi (single bridge client required). Original guidance: only one owner publishes `/fmu/in/offboard_control_mode` and `/fmu/in/trajectory_setpoint`. Reuse the stock manager if it supports the control contract and expiration behavior above; otherwise use one native ROS publisher and stop the competing manager before arming. Pausing setpoints alone is insufficient because its heartbeat can continue. Verify actual message ownership/flags, including after service restart and reconnection. The laptop sends supervisory requests to this owner. [DroneBlocks coexistence note](https://github.com/DroneBlocks/dexi_apriltag), [Offboard manager](https://github.com/DroneBlocks/dexi_offboard).
+Current architecture: the laptop's rosbridge node is the only allowed publisher, checked every 5 s through rosapi (faster polling choked rosbridge - see CHECK_PERIOD_S in backend/rosbridge.py) (single bridge client required). Original guidance: only one owner publishes `/fmu/in/offboard_control_mode` and `/fmu/in/trajectory_setpoint`. Reuse the stock manager if it supports the control contract and expiration behavior above; otherwise use one native ROS publisher and stop the competing manager before arming. Pausing setpoints alone is insufficient because its heartbeat can continue. Verify actual message ownership/flags, including after service restart and reconnection. The laptop sends supervisory requests to this owner. [DroneBlocks coexistence note](https://github.com/DroneBlocks/dexi_apriltag), [Offboard manager](https://github.com/DroneBlocks/dexi_offboard).
 
 For each hold, log at a modest rate: state, target tag ID, tag offset in metres, detection age, range/height, PX4 XY velocity, roll, pitch, yaw error, yaw rate, commanded XY velocity, and setpoint owner. The debug panel should show tag offset, “centered/settling/ready,” attitude, and the reason movement is blocked. Do not use a green “ready” merely because local position is finite. PX4 [Offboard mode](https://docs.px4.io/main/en/flight_modes/offboard) still requires a healthy stream and the estimate appropriate to the command type.
 

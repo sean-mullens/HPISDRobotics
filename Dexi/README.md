@@ -2,6 +2,11 @@
 
 Laptop dashboard, vision, and Raspberry Pi hardware control for the DEXI-5.
 
+> **Flight is disabled. Do not install PX4 parameters, spin props, or use Hover
+> test / Fly route until the documented SITL and hardware acceptance gates have
+> passed and `ENABLE_PX4` is explicitly enabled.** This repository's tests are
+> offline checks, not flight approval.
+
 ## The four commands
 
 Run these from the `Dexi/` directory.
@@ -12,6 +17,7 @@ Run these from the `Dexi/` directory.
 | `./setup.sh` | Once for a new/reimaged Pi | Copies the Pi runtime, disables Node-RED, and installs the boot services. |
 | `python3 main.py` | Every laptop session | Starts the dashboard and opens `http://127.0.0.1:1881/`. |
 | `./update.sh` | After changing `pi/` or `config.py` | Copies those changes to the Pi and restarts its services. |
+| `./doctor.sh` | Telemetry stale / can't fly | Checks Wi-Fi → Pi → rosbridge → micro-ROS agent → PX4 topics → camera, fixes the safe parts, prints the rest. |
 
 There are no command-line options or environment variables. Change settings in
 `config.py`.
@@ -76,7 +82,8 @@ Changes under `pi/`, or connection changes in `config.py`, go to the Pi with:
 ./update.sh
 ```
 
-`update.sh` copies the files over SSH and restarts both Pi services. Re-run
+`update.sh` copies the files over SSH, rewrites the service files and restarts
+both Pi services (it's `setup.sh` without the stock-bringup patch). Re-run
 `./setup.sh` instead when the Pi was reimaged, a dependency changed, or a
 service was removed.
 
@@ -267,12 +274,8 @@ Hover safety limits (top of `px4_raw_offboard.py`): the yaw sent to PX4 is at mo
 The setpoint stays within `HOVER_LEASH_M` (0.3 m) of the drone, and moves at most
 `HOVER_SPEED_MS` (0.2 m/s).
 
-**Recommended hover test:** take off by RC in Position mode, bring the drone to
-0.5–0.8 m over tag 0, then press **Hover test**. Already flying, it skips arming and
-the climb, holds that height in Offboard, and centres on the tag; the height slider
-and Up/Down still work relative to it. Flip the RC mode switch at any time to take back
-control: leaving Offboard stops the backend. Pressing it on the ground arms and climbs
-by itself, but that unattended takeoff is where the 2026-10-05 drift happened.
+**Hover-test procedure is blocked pending SITL and hardware acceptance.** Preserve the
+notes below as historical diagnostic context; they are not operating instructions.
 
 Hover test steers off tag 0 from its first sighting, including during the climb.
 Below about 0.3 m the camera can't see the tag, so drift off the pad is PX4's own
@@ -312,9 +315,9 @@ fits the camera rotation, mirror, scale and delay that make that true:
    the tag, did the tag get closer? At 180° it got further away 87% of the time, so
    `CAM_ROT_DEG` is now 0. In flight, an error that grows 10 cm in 1.5 s while steering
    at the tag lands the drone with "camera direction wrong?".
-3. Props on, RC ready: hover test at 0.5-0.7 m for 30-60 s, land, rerun it. It
-   has to print PASS, and the hover line should show p95 tag error under ~15 cm.
-   If it reports old camera frames, fix camera header stamps or ROS clock alignment (`UXRCE_DDS_SYNCT`) and retest.
+3. **Blocked:** do not run a props-on hover test until a recorded SITL acceptance
+   run and the hardware checklist approve it. If a later authorized test reports old
+   camera frames, fix camera header stamps or ROS clock alignment and retest.
 
 If `events.txt` shows `PX4 position telemetry: SILENT` or `ros link DOWN`, the
 Wi-Fi/rosbridge link stalled, and the camera usually stalls with it. The camera
@@ -335,11 +338,11 @@ Bring-up, in order:
    `log.txt` `fix tag` lines should stay small. Sideways moves logged backwards
    → `CAM_MIRROR`; everything rotated → `CAM_ROT_DEG`.
 2. Measure `HELIPAD_TO_TAG0_M`, `TAG0_SIDE_M`, `TOWER_H_M` from the OnShape CAD.
-3. PX4 params: offboard-loss action = Land (`COM_OBL_RC_ACT`, `COM_OF_LOSS_T` ≈ 0.5),
-   `MPC_XY_VEL_MAX` ≈ 1 m/s, and baro as height reference (`EKF2_HGT_REF`) with
-   range aiding, so flying off the tower edge doesn't make it dip.
-4. One tag, then two, then all seven: 10/10 before raising `SPEED_MS`.
+3. Do not change PX4 parameters from this document. Record the installed firmware,
+   parameter export, SITL evidence, and reviewed values before any future change.
+4. **Blocked:** no one-tag, two-tag, or full-route flight test until the acceptance
+   checklist is complete.
 
-Put the drone on the helipad nose toward ID 0. It lands by itself if it loses
-position, drifts > `MAX_LATERAL_M` off the line, or misses two tags in a row.
-Past 0:30, tell the referee before the run continues (rule 5.3.9).
+When flight is eventually authorized, the route lands on lost position, a route or
+fixed-envelope breach, or a failed bounded tag search. It does not intentionally pass
+an unseen checkpoint (`MAX_BLIND_TAGS = 0`).
