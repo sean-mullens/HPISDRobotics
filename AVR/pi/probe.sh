@@ -23,7 +23,7 @@ command -v ros2 >/dev/null || echo "!! no ros2 on PATH - camera/telemetry/PX4 wi
 
 if command -v ros2 >/dev/null; then
     sec "dexi services (expected: led_service, servo_control, gpio_writer_service)"
-    ros2 service list 2>/dev/null | grep -i dexi || echo "(none - LED/servo/GPIO must go through the Pi agent)"
+    ros2 service list 2>/dev/null | grep -i dexi || echo "(none - fine: LED/servo/GPIO go through the Pi agent)"
 
     sec "service request shapes (confirm the field names backend/dexi.py sends)"
     for t in dexi_interfaces/srv/LEDRingColor dexi_interfaces/srv/LEDEffect \
@@ -41,7 +41,7 @@ if command -v ros2 >/dev/null; then
 fi
 
 sec "python hardware libs (pi/hardware.py backends)"
-for m in gpiozero lgpio rpi_ws281x board neopixel adafruit_servokit; do
+for m in gpiozero lgpio rpi_ws281x board neopixel adafruit_raspberry_pi5_neopixel_write adafruit_servokit; do
     python3 -c "import $m" 2>/dev/null && echo "  $m: yes" || echo "  $m: NO"
 done
 
@@ -54,10 +54,10 @@ systemctl list-unit-files 2>/dev/null | grep -i 'node-\?red' || echo "  no syste
 command -v docker >/dev/null && sudo docker ps -a --format '  {{.Names}} {{.Image}} restart={{.Status}}' 2>/dev/null | grep -i 'node-\?red' || echo "  no docker container"
 pgrep -af 'node-red' | grep -v probe.sh || echo "  no running process"
 
-sec "ports in use (8088 = our agent, 8080 = code-server, 1880 = Node-RED)"
-ss -ltnp 2>/dev/null | grep -E ':(1880|8080|8088|9090)' || echo "  none of those are listening"
+sec "ports in use (8090 = our agent, 8080 = code-server, 1880 = Node-RED)"
+ss -ltnp 2>/dev/null | grep -E ":(1880|8080|8088|8090|9090)" || echo "  none of those are listening"
 
-sec "avr-agent service"
-systemctl --no-pager --lines=5 status avr-agent 2>&1 | sed 's/^/    /' || true
+sec "avr-agent + avr-rosbridge services"
+systemctl --no-pager --lines=5 status avr-agent avr-rosbridge 2>&1 | sed 's/^/    /' || true
 
 printf '\n========== done - paste this whole output back ==========\n'

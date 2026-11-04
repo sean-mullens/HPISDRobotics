@@ -18,9 +18,8 @@ log = get_logger("hw")
 
 # --- calibration knobs --------------------------------------------------------
 # Compute Kit GPIO ports, as the backup's write-gpio nodes numbered them
-# (boardtype "computekit"): port 0 = LED circuit, port 15 = KY-008 open
-# collector. The DEXI-5 laser tab used BCM 21/24 directly. Map port -> BCM here
-# if your Compute Kit carrier breaks them out differently.
+# (boardtype "computekit"): port 0 = LED circuit, port 15 = open collector.
+# Map port -> BCM here if your Compute Kit carrier breaks them out differently.
 GPIO_PINS = {0: 0, 15: 15, 21: 21, 24: 24, 1: 1}
 
 # Servo ports 0 and 1 on the Compute Kit ("Attach two servos to compute kit
@@ -30,8 +29,11 @@ SERVO_PINS = {0: 12, 1: 13, 2: 18}   # servo port -> BCM pin (gpiozero fallback 
 SERVO_MIN_PULSE_S = 0.0005           # pulse width at 0 deg
 SERVO_MAX_PULSE_S = 0.0025           # pulse width at 180 deg
 
-LED_PIN = 18                         # BCM pin for the WS281x ring data line
-LED_COUNT = 24
+LED_SPI = "/dev/spidev1.0"           # Pi 5 image drives the ring over SPI1 MOSI (stock led_service_pi5 does too)
+LED_SPI_KHZ = 800
+LED_PIN = 18                         # BCM data pin, only for the neopixel/rpi_ws281x fallbacks
+                                     # (on the Pi 5 image GPIO18 is SPI1 CS0, so those fail there)
+LED_COUNT = 78                       # stock led_service_pi5 default for this ring
 LED_BRIGHTNESS = 0.3
 COLORS = {                           # DEXI colour names -> RGB
     "red": (255, 0, 0), "green": (0, 255, 0), "blue": (0, 0, 255),
@@ -101,9 +103,6 @@ class LocalHardware:
     def _make_servo_kit(self):
         """Compute Kit servo ports usually hang off a PCA9685; try that first so
         port numbers are channel numbers, exactly as the backup's servoId was."""
-        if os.environ.get("AVR_NO_SERVOKIT"):
-            log.debug("AVR_NO_SERVOKIT set -> skipping PCA9685")
-            return None
         try:
             from adafruit_servokit import ServoKit
             kit = ServoKit(channels=16)
@@ -144,9 +143,13 @@ class LocalHardware:
             raise
 
     def _make_ring(self):
-        if os.environ.get("AVR_NO_LED"):
-            log.debug("AVR_NO_LED set -> LED ring disabled")
-            return None
+        try:                                      # Pi 5 image: SPI, same as the stock LED service
+            from pi5neo import Pi5Neo
+            ring = _Pi5NeoRing(Pi5Neo(LED_SPI, LED_COUNT, LED_SPI_KHZ))
+            log.debug(f"LED ring: using pi5neo on {LED_SPI}")
+            return ring
+        except Exception as exc:
+            log.debug(f"pi5neo unavailable ({type(exc).__name__}: {exc}); trying neopixel")
         try:                                      # Adafruit Blinka stack
             import board  # noqa
             import neopixel
@@ -168,6 +171,19 @@ class LocalHardware:
             log.warning(f"led ring unavailable: {type(exc).__name__}: {exc}\n"
                         + traceback.format_exc())
             return None
+
+
+class _Pi5NeoRing:
+    """Adapt pi5neo.Pi5Neo to the .fill(rgb)/.show() calls above."""
+
+    def __init__(self, neo):
+        self._n = neo
+
+    def fill(self, rgb):
+        self._n.fill_strip(*(int(c * LED_BRIGHTNESS) for c in rgb))
+
+    def show(self):
+        self._n.update_strip()
 
 
 class _WS281xRing:

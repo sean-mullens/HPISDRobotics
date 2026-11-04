@@ -3,3 +3,7 @@ __pycache__/
 .venv/
 log.txt
 .DS_Store
+flight_logs/
+pi/run_rosbridge.sh
+wifi.local
+.wheels/
