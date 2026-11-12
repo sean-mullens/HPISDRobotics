@@ -1,0 +1,21 @@
+{
+  "name": "RVR auton",
+  "data": "14;<xml xmlns=\"http://www.w3.org/1999/xhtml\"><variables></variables><block type=\"start_program\" label=\"undefined\" deletable=\"false\" movable=\"false\" editable=\"false\" x=\"0\" y=\"0\"><next><block type=\"movement_roll_distance\" label=\"undefined\"><value name=\"HEADING\"><shadow type=\"roll_heading\" label=\"undefined\"><field name=\"NUM\">0</field></shadow></value><value name=\"SPEED\"><shadow type=\"roll_max_speed\" label=\"undefined\"><field name=\"NUM\">70</field></shadow></value><value name=\"DISTANCE\"><shadow type=\"math_custom_positive_number\" label=\"undefined\"><field name=\"NUM\">195</field></shadow></value><next><block type=\"movement_stop\" label=\"undefined\"><next><block type=\"lights_main_led\" label=\"undefined\"><value name=\"COLOUR\"><shadow type=\"custom_colour\" label=\"undefined\"><field name=\"COLOUR\">#2029ff</field></shadow></value><next><block type=\"movement_roll_distance\" label=\"undefined\"><value name=\"HEADING\"><shadow type=\"roll_heading\" label=\"undefined\"><field name=\"NUM\">270</field></shadow></value><value name=\"SPEED\"><shadow type=\"roll_max_speed\" label=\"undefined\"><field name=\"NUM\">70</field></shadow></value><value name=\"DISTANCE\"><shadow type=\"math_custom_positive_number\" label=\"undefined\"><field name=\"NUM\">240</field></shadow></value><next><block type=\"movement_stop\" label=\"undefined\"><next><block type=\"lights_main_led\" label=\"undefined\"><value name=\"COLOUR\"><shadow type=\"custom_colour\" label=\"undefined\"><field name=\"COLOUR\">#ff0602</field></shadow></value><next><block type=\"movement_roll_distance\" label=\"undefined\"><value name=\"HEADING\"><shadow type=\"roll_heading\" label=\"undefined\"><field name=\"NUM\">0</field></shadow></value><value name=\"SPEED\"><shadow type=\"roll_max_speed\" label=\"undefined\"><field name=\"NUM\">70</field></shadow></value><value name=\"DISTANCE\"><shadow type=\"math_custom_positive_number\" label=\"undefined\"><field name=\"NUM\">330</field></shadow></value><next><block type=\"movement_stop\" label=\"undefined\"><next><block type=\"lights_main_led\" label=\"undefined\"><value name=\"COLOUR\"><shadow type=\"custom_colour\" label=\"undefined\"><field name=\"COLOUR\">#ffff06</field></shadow></value><next><block type=\"movement_roll_distance\" label=\"undefined\"><value name=\"HEADING\"><shadow type=\"roll_heading\" label=\"undefined\"><field name=\"NUM\">90</field></shadow></value><value name=\"SPEED\"><shadow type=\"roll_max_speed\" label=\"undefined\"><field name=\"NUM\">70</field></shadow></value><value name=\"DISTANCE\"><shadow type=\"math_custom_positive_number\" label=\"undefined\"><field name=\"NUM\">235</field></shadow></value><next><block type=\"movement_stop\" label=\"undefined\"><next><block type=\"lights_main_led\" label=\"undefined\"><value name=\"COLOUR\"><shadow type=\"custom_colour\" label=\"undefined\"><field name=\"COLOUR\">#35ff27</field></shadow></value></block></next></block></next></block></next></block></next></block></next></block></next></block></next></block></next></block></next></block></next></block></next></block></next></block><animations></animations><div class=\"display_starred_images\"></div><div class=\"display_starred_animations\"></div><ml_models></ml_models></xml>",
+  "program_type": "block",
+  "robots": [
+    {
+      "type": "RVR",
+      "name": "RVR/RVR+",
+      "alias": "RVR",
+      "id": 18,
+      "prefix": "RV-",
+      "slug": "rvr",
+      "category": null,
+      "icon": null,
+      "link": null,
+      "svg": "#svgs-product-rvr/rvr+"
+    }
+  ],
+  "modified_date": "2026-11-07T15:47:52.829Z",
+  "identifier": "20205157"
+}
