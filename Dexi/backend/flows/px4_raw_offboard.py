@@ -31,21 +31,84 @@ from functools import wraps
 
 from flows.game_config import ROUTE_COLOR_BY_ID, ROUTE_ORDER, TAG_SPACING_M
 from logsetup import get_logger
+import px4_mavlink_tap as mavtap
 
 log = get_logger("route")
 
 # ------==== [ROUTE SETTINGS] ====------  tune on the practice line, not here
-CLIMB_M = 1.5                 # starting hover height above the helipad top (the floor is TOWER_H_M further down). dashboard slider overrides it
+HEIGHT_TRIM_TAU_S = 2.0       # route height trim: (CLIMB_M - rangefinder) integrated this slowly on top of PX4's height hold.
+HEIGHT_TRIM_MAX_M = 0.4       # Nov 9 18:29 ulog: rng_hgt fused fine, but PX4's vz read ~0.1 m/s "up" while sinking -> sat 0.15-0.25 m low,
+                              # snapped back on each 5 s height reset (firmware bug) = the up/down sawtooth; 0.3 m/s off past the
+                              # edge -> parked at 1.65 m for 5 s. slow + capped: 17:56 showed a fast big lead goes violent
+HEIGHT_TRIM_P = 0.5           # ...plus this x the rangefinder error, at once. 11-11 15:53: z + rng flat while z wandered +-0.1 m off sp -
+                              # PX4 holds loose (MPC_Z_P 1.0 vs its vz bias). this = MPC_Z_P ~1.5, done from here
+CLIMB_M = 2.0                 # route hover height above the FLOOR (the tags). dashboard slider overrides it
 CLIMB_RANGE_M = (0.2, 3.0)    # slider limits - the top one is the ceiling guard. 3.0 = _project_tag's altitude limit (tags ~20 px)
-TOWER_H_M = 0.0               # helipad top above the floor, off the OnShape CAD. only used if the rangefinder is invalid
+TOWER_H_M = 1.20              # helipad top above the floor - stand-in tower (Nov 9); the real one measured 1.45 m (Nov 6). debug page "tower" slider
+TOWER_CLEAR_M = 1.00          # tower start: climb this far over the helipad top (rangefinder), creep off the edge at that height, then down to CLIMB_M over the floor.
+                              # crossing the edge costs height PX4 never sees (it eases onto the 1.2 m rangefinder step and thinks it's
+                              # climbing): Nov 9 16:21 sank 0.78 m, 16:40 sank 0.40 m - from 0.36/0.49 m over the helipad = level with
+                              # its top. 16:40 then wandered back over the board (flow scrambled by the drop) at 6 cm and clipped it
+TOWER_FWD_AT_M = 0.70         # ...rangefinder past this over the helipad = start creeping forward while still climbing. 16:40 found the
+                              # board's SIDE edge 0.15 m away at 0.35 m up - most of the climb has to happen before it can wander off
+TOWER_SNAP_SAFE_M = 0.50      # liftoff aims at least this far above PX4's zero. PX4 re-zeroes its height onto the rangefinder
+                              # ~0.2 m up (pad -> ~0); a setpoint sent before that snap lands after it - above 0 it's still above the
+                              # drone either way. Nov 9: aimed -0.18 with the pad at +1.32 - after the snap that's only 0.18 m up
+TOWER_SNAP_TOL_M = 0.30       # PX4 z + rangefinder within this of 0 = PX4's height is on the rangefinder (snap done) -> steer on it
+TOWER_STEP_UP_M = 0.50        # rangefinder steering: setpoint this far above PX4's z while under the goal (~climb speed, MPC_Z_P = 1)...
+TOWER_STEP_MAX_M = 1.00       # ...plus however far under the goal it is, up to this. 16:40 after the edge: 0.45 m lead, PX4 "climbed"
+                              # 0.1-0.2 m/s on its sliding estimate while really sinking 0.24 m/s - push harder when far below
+                              # Nov 9 16:21: a 0.25 m lead (= goal - height) barely moved it - stalled 0.35 m over the helipad for 3 s
+# Nov 9 ulogs: PX4 fuses the edge step as MOTION (its kinematic check low-passes one 1.2 m jump below its gate): 17:34 vz said
+# "up 0.9" for 3 s, sank 1.2 m; 17:56 "up 2.3", motors cut to 2% for 0.3 s. don't chase it from here - 17:56 added PX4's vz
+# error to the lead (up to 2.5 m): 10 Hz rangefinder + 0.15 s lag can't follow a 0.3 s spike, full throttle as PX4 recovered,
+# 40 deg pitch, tilt land. a bigger lead only makes the recovery violent: lead stays <= TOWER_STEP_MAX_M
+TOWER_CEILING_M = 2.8         # never lead upward with more than this over the floor (stand-in + 1 m crossing peaks ~2.5)
+TOWER_STEP_DN_M = 0.25        # ...or below it. PX4's z only as a relative handle - re-read every tick, a snap can't stick
+TOWER_EASE_M = 0.30           # over the helipad the climb push fades to 0 over the last this-much under the goal. 11-11 15:53: full
+                              # 0.5 m push or nothing - sp jumped 0.5 m every tick around the goal = the rough up/down on the climb.
+                              # NOT past the edge: 16:16 eased there too, first push 0.17 m not 0.5 -> sank 2.11 -> 1.33 m, climbed
+                              # back (15:53, full push: 2.19 -> 1.91)
+TOWER_EASE_EDGE_M = 0.05      # ...so past the edge it only fades this close under the goal
+# helipad vs floor = a JUMP of about the tower height between two readings (half of it counts), not a fixed threshold:
+# over the board at TOWER_CLEAR_M it reads ~1.0-1.3, the open stand-in frame shows the floor at 1.22-1.33 low down (16:08),
+# and 16:21 sank to 0.75 over the floor - all three overlap. a climb only moves it a few cm per reading
+TOWER_RNG_LOST_S = 1.5        # no rangefinder reading this long during the tower start -> land (holds height meanwhile)
+TOWER_EDGE_HITS = 3           # this many floor readings in a row = off the helipad
+TOWER_EXIT_MS = 0.20          # creep speed toward the edge
+TOWER_EXIT_M = 1.0            # no floor under the rangefinder after creeping this far -> land (tower slider wrong?). under HELIPAD_TO_TAG0_M
+TOWER_PAST_EDGE_M = 0.5       # creep this far past the LAST helipad/frame reading at helipad height BEFORE dropping to CLIMB_M - CLIMB_M over the floor
+                              # is 5 cm over the helipad top, so dropping at the edge = into the tower on any drift back (sim, Nov 6)
+TOWER_SETTLE_S = 10.0         # past the edge, keep creeping on until PX4 swallows the 1.45 m rangefinder step - this long at most, then land
+TOWER_STILL_M = 0.10          # PX4's floor (z + range) must wander less than this...
+TOWER_STILL_S = 1.5           # ...for this long to count as settled
+TOWER_HANDOVER_M = 0.35       # ...and the height this close to CLIMB_M: the route's own height hold pulls in the rest.
+                              # 11-11 16:33: needed 0.15 with the height trim running under the rangefinder steering (two
+                              # integrators): the edge push overshot to 2.37 m, trim wound up, bobbed 1.77-2.37 for 7 s, never
+                              # handed over - user landed. trim is off until the route now
+LIFTOFF_AIM_M = 1.5           # liftoff aims this far up until the rangefinder reads again, THEN the real (tower) hover height.
+LIFTOFF_OFF_M = 0.12          # ...rangefinder past this = off the pad, PX4 has height again. aiming low (tower 0.4-0.6 m) PX4
+                              # ramps thrust gently, hops, calls itself in_air still on the pad with no height -> liftoff kill
+                              # (Nov 6 19:14 lifted after 3.4 s, 19:53 killed. floor takeoffs aimed 1.5: off in ~1 s, every time)
+GROUND_Z_MAX_M = 0.30         # FLOOR takeoffs + hover: PX4's z on the ground must be this close to 0 (tower starts don't care). PX4 re-zeroes its height
+                              # on the first rangefinder reading after liftoff, so a z of +9.57 on the ground = a 9.6 m jump
+                              # mid-climb that PX4 chases for a beat before we can follow (Nov 6 19:14: dove into the stand-in,
+                              # flipped). every flight: jump ~= -(z at arm). fresh boot ~0; it creeps after landings
 HELIPAD_TO_TAG0_M = 1.5       # takeoff -> first route tag along the route (CAD). a first guess only, the tag itself corrects it
 ROUTE_TAGS = list(ROUTE_ORDER) # tags flown, in order. debug page "route" box: practice with what's on the floor (e.g. 0,5)
+ROUTE_FROM_TOWER = True       # route box starts with "tower": take off from the Tower Helipad (TOWER_H_M up). leave it off = floor takeoff
 TAG_GAP_M = TAG_SPACING_M      # between neighbouring ROUTE_TAGS, centre to centre. game: 59" (manual Fig. 56)
 TAG_GAP_RANGE_M = (0.3, 2.0)   # under MAX_SEGMENT_M with room for a search
 TAG0_SIDE_M = 0.0             # ID 0 sideways from takeoff, + = drone's right. keep under MAX_LATERAL_M
 SPEED_MS = 0.4                # carrot speed. raise once 10/10 runs land clean
-MEASURE_SPEED_MS = 0.25       # only trust a tag fix below this - faster means a tilted camera + frame lag
+MEASURE_SPEED_MS = 0.6        # only trust a tag fix below this. was 0.25: Nov 4 16:38 PX4 slid at 0.3 m/s, tag 5 passed right
+                              # under the camera and was ignored -> net. capture-time pose + attitude already cancel lag and tilt
+TAG_LOST_S = 2.5              # setpoint on the tag, no sight of it this long -> land. good flights: 1.7 s max; Nov 4: 2.9-3.4 s
+                              # and still going, steering on a PX4 position that was drifting away unseen
 CENTER_TOL_M = 0.15           # close enough over a tag to move on
+PASS_LOOKAHEAD_M = 0.50       # fly-through: carrot rides this far ahead on the tag line (SPEED_MS caps how fast it gets there)
+PASS_EARLY_M = 0.10           # ...tag fixed and this close before it = checkpoint, keep going
+PASS_MISS_M = 0.40            # ...this far past it with no fix = stop, go back, centre on it the old way
 SEARCH_WAIT_S = 1.5           # parked on a prediction with nothing in view this long -> search
 SEARCH_STEP_M = 0.3           # search box half-size
 SEARCH_HOLD_S = 1.2           # dwell at each search corner
@@ -54,6 +117,7 @@ MAX_LATERAL_M = 0.8           # further than this off the route line -> land
 ENVELOPE_GROWTH = 0.10        # takeoff-line envelope widens this much per metre flown: optical-flow drift + a
                               # few degrees of placement error. place the drone square to the line (within ~3 deg)
 POS_STALE_S = 1.0             # no position message this long -> land
+CAMERA_LIVE_S = 1.0           # Run route refuses if the last camera frame is older. Nov 9 18:06 + 18:10 took off with a dead feed
 STATUS_STALE_S = 1.5          # PX4 sends status/control mode/failsafe flags at 2 Hz and land_detected at 1 Hz (plus on
                               # change): survive one lost best-effort packet. pose (20 Hz) keeps POS_STALE_S
 CAM_HFOV_DEG = 62.2           # Pi Cam V2 spec. check: hfov = 2*atan(frame_w * 0.152 / (2 * tag_px * height))
@@ -85,6 +149,8 @@ HOVER_WRONG_WAY_S = 1.5
 YAW_STEP_DEG = 3.0            # yaw sent to PX4 is never more than this off the current heading: slow, small turns only
 HOVER_SPEED_MS = 0.20         # cap on how fast the hover setpoint may move - also what keeps it stable when PX4
                               # under-reads motion (10-05: ~10 cm seen while the floor slid 30+)
+CLIMB_STEER_MS = 0.30         # route climb's setpoint speed toward the pad tag. Nov 6 climbs slid 0.13-0.15 m/s unseen and PX4
+                              # takes ~1.5 s to answer, so the hover's 0.20 fell behind. too high overshoots when PX4 under-reads
 # ------==== [STABILITY CHECKS] ====------  provisional, from STABILITY_PLAN.md
 TILT_LIMIT_DEG = 20.0         # roll/pitch past this in flight -> land
 LEVEL_WARN_DEG = 1.5          # sitting on the ground tilted more than this = level calibration off -> warn at arm.
@@ -100,6 +166,18 @@ ACQUIRE_HITS = 3              # fresh detections in a row before trusting a tag
 VISION_AGE_S = 0.75           # tag fix older than this is stale (laptop vision over wifi)
 TAKEOFF_VZ_MS = 0.10          # climb only counts as done once vertical speed settles too
 LAND_CONFIRM_S = 3.0          # PX4 has this long to leave offboard after a land command
+DESCEND_LEAD_M = 0.25         # planned landings: setpoint this far under PX4's height. MPC_Z_P 1.0 -> ~0.25 m/s down
+DESCEND_TO_M = 0.15           # ...then PX4 Land for the last bit. rangefinder reads ~0.01 on the pad
+TOUCHDOWN_RNG_M = 0.05        # planned landing: rangefinder under this (0 = under its ~4 cm minimum, NOT -1 = unknown)...
+TOUCHDOWN_S = 0.4             # ...this long after handing over to PX4 Land = on the ground -> motors off (force disarm).
+TOUCHDOWN_WAIT_S = 8.0        # 11-11: every landing ended on the Kill button. PX4 drops rng_hgt under the sensor minimum, never
+                              # calls it landed; 16:52 sat 1 s on the floor, hopped back to 0.2 m (fake_hgt), slammed down 0.9 m/s
+DESCEND_TIMEOUT_S = 15.0      # 2 m at ~0.22 m/s is ~9 s + pauses off the tag. stuck longer -> PX4 Land from wherever it is.
+                              # 11-11 16:25: 10 s ran out at 0.68 m
+LAND_LEAN_TAU_S = 4.0         # route landing: the last tag's camera offset integrated this slowly into the aim, so a steady slide
+LAND_LEAN_MAX_M = 0.20        # ...gets cancelled, not trailed (PX4 lags a sliding estimate ~v / MPC_XY_P). capped.
+                              # 11-11 16:25: tau 1.0 was faster than PX4 follows (~1.5 s behind its setpoint + 0.4 s camera) - the
+                              # tag swung 4 -> 20 -> 23 -> 27 cm side to side, 5 s period, touched down with it out of frame
 GROUND_VZ_MAX_MS = 0.08       # PX4 vertical speed on the ground above this = drifting height estimate, won't arm
 LANDED_HEIGHT_M = 0.15        # disarm only within this of the arming height
 NUDGE_LIMIT_M = 0.25          # hover nudges can't offset the hold further than this from the tag
@@ -115,8 +193,39 @@ PX4_HEIGHT_BAD_S = 1.0        # ...for this long in a hover -> land: its estimat
 # Still within this of the pad when the estimate goes invalid or PX4 falls back to a fake height
 # -> cut the motors: a short drop beats a flyaway
 LIFTOFF_KILL_M = 0.5
+# ...but killed still ON the pad (rangefinder never read past LIFTOFF_OFF_M) = nothing happened yet: once PX4's height is
+# back, take off again by itself. Nov 9 16:33: fake_hgt 0.33 s after rng_hgt dropped, killed with the drone still sitting
+# there (z unchanged, range 0.005). Nov 7 09:49 + 10:59 (manual) had the same 0.5-0.65 s fake_hgt at liftoff and flew on.
+# why: the rangefinder reads 0.0 sitting on the pad (too close), PX4 assumes EKF2_MIN_RNG while landed and drops that at
+# in_air. every takeoff with a PX4 height reset on the pad after arming (6/6) rode the gap out, every fake_hgt (6) had none.
+# no laptop lever forces that reset - rangefinder reading on the pad (taller feet) is the real fix
+# Nov 9 16:59: WHY fake_hgt, finally - PX4 snaps its height onto the rangefinder every 5.0 s like clockwork, z + vz reset
+# (ulogs: "RNG height fusion reset required"). PX4 BUG in our firmware (54f0455, Apr 2026): fuseHaglRng() never stamps
+# _time_last_hgt_fuse, so range-only height always looks 5 s stale. fixed upstream 14da9d13b (v1.18.0-rc1, not 1.17).
+# that same stale stamp is fake_hgt's timer: the moment rng_hgt drops, fake_hgt starts at the next 5 s mark.
+# the rangefinder reads 0 on the pad, so from in_air until it reads again (arm +1.6 .. +2.9-3.6 s) there's nothing to snap
+# to: a 5 s mark in that window = fake_hgt. 16:49 hit it 0.27 s in, 16:59 1.25 s in (0.25 m up); every clean liftoff had a
+# mark just before in_air (arm +1.0-1.5 s, 6/6). so time the ARM to the clock: next mark ~0.5 s after arming, the one after
+# at ~+5.5 - clear of the whole window. wait DISARMED: armed, PX4 stops calling it at rest 0.8 s in and horizontal has ~4.7 s
+# more until optical flow must fuse - 17:10 waited 3.6 s armed on the pad, position went invalid 0.18 m up (PX4 failsafe)
+PAD_SYNC_WAIT_S = 6.0         # longest wait for a height reset, disarmed in offboard (one cycle + telemetry lag)
+PAD_ARM_AFTER_S = 4.2         # arm this long after SEEING one: next mark ~arm +0.5 (5 - ~0.2 telemetry lag - 4.2 - ~0.1 arm),
+                              # the one after +5.5. gap is in_air +1.65-1.8 .. rangefinder back ~+3-3.6 - ~1.1 s margin each side
+PAD_RETRIES = 2               # this many automatic retries per minute, then it's a real problem - stop and say so
+PAD_RETRY_WAIT_S = 30.0       # PX4 must be disarmed, rng_hgt back, no fake_hgt, position valid within this (16:49: valid again 5 s after)...
+PAD_SETTLE_S = 5.0            # ...and stay that way this long (props stopped) before re-arming. hands off the drone after a kill!
+# Nov 4 16:38: PX4's x/y froze while its own velocity (right - the camera agreed) said 0.3 m/s. Its position
+# controller kept pushing at a setpoint it "never reached" and flew ~1.5 m into the net; every envelope
+# check reads that same frozen position. Position not following PX4's velocity this much -> land
+STUCK_WINDOW_S = 1.5
+STUCK_M = 0.45                # that flight: 0.45 at 9.7 s, hit at 10.9 s. normal flights Oct-Nov peaked at 0.42
+# Nov 6 17:41: sitting on the ground PX4 kept dropping "at rest" every ~3 s -> no fake position -> position invalid
+# half the time, every Fly refused. This many drops in REST_WINDOW_S = something's shaking it, say so instead of "invalid"
+REST_DROPS_BAD = 3
+REST_WINDOW_S = 30.0
 LOCK_WAIT_LOG_S = 0.15        # log any wait for the controller lock longer than this
 POSE_STALL_LOG_S = 0.30       # log odometry arriving this late / handled this late
+RESET_RANGE_AGE_S = 0.15      # height reset: re-anchor the pad on a rangefinder reading this fresh (climbing 0.4 m/s = 6 cm)
 RESET_GRACE_S = 0.5           # odometry and local_position arrive separately - local_position's reset deltas get this long
 RESET_KEYS = ("heading_reset_counter", "vxy_reset_counter", "vz_reset_counter", "xy_reset_counter", "z_reset_counter")
 TICK_S = 1.0 / LOOP_HZ        # route loop period (the self-check shrinks it)
@@ -287,6 +396,7 @@ class RouteMap:
     def __init__(self, start_n, start_e, yaw, order=None, gap=None):
         self._lock = threading.Lock()
         self.order, self.gap = list(order or ROUTE_TAGS), gap or TAG_GAP_M     # frozen for the flight
+        self.planned = (len(self.order) - 1) * self.gap    # envelope floor: fixes taken on the move shrink gap ~1% (sim)
         self.axis = (math.cos(yaw), math.sin(yaw))
         side = body_to_ned(0.0, TAG0_SIDE_M, yaw)
         self.anchor = (start_n + HELIPAD_TO_TAG0_M * self.axis[0] + side[0],
@@ -304,8 +414,12 @@ class RouteMap:
         return self.order.index(tag_id) * self.gap
 
     def target(self, tag_id):
+        return self.at(self._along(tag_id))
+
+    def at(self, along):
+        """Point on the route line this far past the first route tag."""
         with self._lock:
-            k = self._along(tag_id) - self._along(self.anchor_id)
+            k = along - self._along(self.anchor_id)
             return (self.anchor[0] + k * self.axis[0], self.anchor[1] + k * self.axis[1])
 
     def has_fix(self, tag_id):
@@ -393,7 +507,11 @@ class PX4RawOffboard:
         self._offboard_seen = False # offboard confirmed this flight - leaving it = pilot took over
         self._reset_hold = None     # odometry reset_counter we've accounted for (start value + re-anchored resets)
         self._lpos_resets = None    # newest local_position reset counters (RESET_KEYS order)
+        self._z_reset_at = None     # monotonic time of PX4's last height reset (PAD_SYNC_WAIT_S)
         self._climbing = False      # hover/route climb from the pad in progress
+        self._climb_tag = None      # route climb: the tag under the pad it holds over (None = none seen yet)
+        self._lpos = {}             # newest local_position accuracy + raw rangefinder, for ticks.csv
+        self._rest_drops = deque(maxlen=20)  # monotonic times PX4 stopped calling the disarmed drone "at rest"
         self._valid_agl = None      # height above the pad last time PX4's estimate was valid
         self._agl_meas = None       # (metres, source, monotonic) last measured height above the pad
         self._height_off = None     # (metres PX4 minus rangefinder, monotonic since) while they disagree
@@ -420,14 +538,23 @@ class PX4RawOffboard:
         self._last_fix = None       # newest tag sighting, for the debug readout + recorder
         self._msg_counts = {}       # /fmu/out topic -> messages since the last rate report
         self._noted = {}            # last logged value per watched key, so the log shows changes only
+        self._pad_kills = []        # monotonic times of liftoff kills still on the pad (auto-retry budget)
         self._aiding = ""           # estimator aiding sources (cs_* flags), e.g. "opt_flow rng_hgt"
         self.map = None
         self._seen = set()
         self._carrot = (0.0, 0.0)
         self._blind = 0
         self._ground_z = None       # takeoff z, set only when the route took off itself
+        self._floor_ref_z = None    # PX4 z of the floor (tags). = _ground_z + tower height until the rangefinder measures it
+        self._over_tower = False    # still above the helipad: heights are over its top, not the floor
+        self._floor_tracking = False   # just off the tower edge: follow PX4's floor (z + range) while PX4 swallows the step
+        self._rng_steer = False     # tower start steering height on the rangefinder - PX4-vs-rangefinder guard off
+        self._trim_on, self._height_trim, self._trim_at = False, 0.0, None    # HEIGHT_TRIM_*: on over the floor, frozen for the descent
+        self._floor_seen = deque(maxlen=60)   # (monotonic, z + range) since the edge - settled = still for TOWER_STILL_S
         self.climb_m = CLIMB_M
         ctx.bus.emit("climb_m", self.climb_m)
+        # every tab has its own ctx - the camera tab's "camera_at" never reached us (Nov 9 18:25 "inf s"). the bus is shared
+        ctx.bus.on("camera_frame", lambda *_: ctx.set("camera_at", time.monotonic()))
         self.hover_s = HOVER_TIME_S
         ctx.bus.emit("hover_s", self.hover_s)
         ctx.bus.emit("ro_armed", False)
@@ -502,6 +629,7 @@ class PX4RawOffboard:
         if not self._sample("local_range", payload):
             return
         self._track_resets(payload)
+        self._lpos = {k: payload.get(k) for k in ("eph", "evh", "dist_bottom", "dist_bottom_valid")}
         distance = payload.get("dist_bottom")
         if payload.get("dist_bottom_valid") and isinstance(distance, (int, float)) and math.isfinite(distance) and distance > 0:
             self._range = (distance, payload["_sample_time"])
@@ -519,6 +647,8 @@ class PX4RawOffboard:
         if last is None or last == counts or not self._control_running:
             return
         step = [(new - old) % 256 for new, old in zip(counts, last)]
+        if step[4]:
+            self._z_reset_at = time.monotonic()
         dxy, dz = payload.get("delta_xy"), payload.get("delta_z")
         finite = lambda v: type(v) in (int, float) and math.isfinite(v)
         if step[0]:
@@ -529,35 +659,189 @@ class PX4RawOffboard:
             self._reset_error = "estimator reset without a usable delta"
         else:
             dn, de = (dxy[0], dxy[1]) if step[3] else (0.0, 0.0)
-            self._shift_frame(dn, de, dz if step[4] else 0.0)
+            dz = dz if step[4] else 0.0
+            pad_dz = self._pad_shift(dz, payload.get("z"))
+            self._shift_frame(dn, de, pad_dz)
             if self._reset_hold is not None:   # odometry's counter is the sum of these five (EKF2.cpp, v1.14-main)
                 self._reset_hold = (self._reset_hold + sum(step)) % 256
-            log.info(f"estimator reset re-anchored: moved hold {dn:+.2f} N {de:+.2f} E {dz if step[4] else 0.0:+.2f} D m")
+            log.info(f"estimator reset re-anchored: moved hold {dn:+.2f} N {de:+.2f} E {pad_dz:+.2f} D m" + (f" (PX4 height reset {dz:+.2f}, pad re-measured on the rangefinder)" if pad_dz != dz else ""))
 
-    def _takeoff_height_error(self):
+    def _takeoff_height_error(self, check_z=True):
         """Don't take off blind to PX4's estimator state - the liftoff kill needs its aiding flags.
-        (Baro is allowed: it's the only height in the liftoff rangefinder gap; in-air drift lands via _height_off.)"""
+        (Baro is allowed: it's the only height in the liftoff rangefinder gap; in-air drift lands via _height_off.)
+        check_z=False: tower start - it climbs on the rangefinder, PX4's z offset can't yank it"""
         if not self._aiding:
             return "estimator status not received yet"
+        z = self.ctx.get("current_z")
+        if check_z and type(z) in (int, float) and abs(z) > GROUND_Z_MAX_M:
+            return (f"PX4's height is {z:+.2f} m sitting on the ground (should be ~0) - right after liftoff it would jump "
+                    f"{abs(z):.1f} m and yank the drone. Power-cycle the drone (or QGC: reboot vehicle), then retry")
         return None
 
     def _height(self):
-        """PX4's height above the pad."""
-        return self._ground_z - self.ctx.get("current_z")
+        """PX4's height above what's under the drone: the helipad top until it's off the tower, then the floor."""
+        return self._surface_ref() - self.ctx.get("current_z")
+
+    def _surface_ref(self):
+        return self._ground_z if self._over_tower or self._floor_ref_z is None else self._floor_ref_z
+
+    def _hold_z(self):
+        """Setpoint z for the hover height. Over the tower: TOWER_CLEAR_M over its top (CLIMB_M over the floor
+        would put us 5 cm over a 1.45 m helipad). Over the floor: CLIMB_M."""
+        if self._over_tower:
+            return self._ground_z - max(TOWER_CLEAR_M, self.climb_m - TOWER_H_M)
+        return self._surface_ref() - self.climb_m
+
+    def _watch_floor(self, rng):
+        """Every fresh rangefinder reading past the tower edge: follow PX4's floor (z + range) while it settles.
+        PX4 holds height on the rangefinder as if the ground were flat - flying off a 1.45 m helipad is a 1.45 m
+        step it rejects, dead-reckons through, then resets onto (or slides onto). The laptop knows it's a tower."""
+        if self._ground_z is None or not self.ctx.get("current_armed") or not self._floor_tracking:
+            return
+        floor = self.ctx.get("current_z") + rng                     # PX4 z of whatever the rangefinder is hitting
+        self._floor_seen.append((time.monotonic(), floor))
+        drift = floor - self._floor_ref_z
+        if abs(drift) > 0.05:                                       # PX4's frame sliding onto the floor: slide the target with it
+            self._floor_ref_z = floor
+            self.ctx.set("setpoint_z", self.ctx.get("setpoint_z") + drift)
+
+    def _floor_settled(self):
+        seen = list(self._floor_seen)
+        recent = [f for t, f in seen if seen and t >= seen[-1][0] - TOWER_STILL_S]
+        if not seen or seen[-1][0] - seen[0][0] < TOWER_STILL_S or max(recent) - min(recent) > TOWER_STILL_M:
+            return False
+        return not self._aiding or "rng_hgt" in self._aiding.split()   # PX4 back on the rangefinder, not dead-reckoning
+
+    def _range_now(self):
+        reading = mavtap.range_reading()
+        return reading[0] if reading else 0.0
+
+    def _tower_takeoff(self):
+        """Tower start (manual: DEXI starts on the Tower Helipad, nothing under it). Heights come from the rangefinder,
+        PX4's z is only a relative handle: on the pad it sits 0-10 m off (Nov 6 +9.57, Nov 9 +1.32 = the tower height,
+        left over from landing on the floor last flight) and snaps onto the rangefinder ~0.2 m up, again at the edge.
+        liftoff aims >= TOWER_SNAP_SAFE_M above PX4's zero (above the drone before AND after the snap) -> snap done:
+        climb on the rangefinder, creep forward once a bit up -> floor under it -> clear of the tower -> down to route
+        height -> PX4's floor steady -> route. Over the tower it only ever climbs or holds: a short reading = still over it."""
+        c = self.ctx
+        c.set("setpoint_z", min(self._ground_z - LIFTOFF_AIM_M, -TOWER_SNAP_SAFE_M))
+        snapped = lambda: abs(c.get("current_z") + self._range_now()) < TOWER_SNAP_TOL_M
+        if not self._wait(lambda: self._range_now() > LIFTOFF_OFF_M and (snapped() or self._range_now() > TOWER_CLEAR_M), CLIMB_WAIT_S):
+            return c.get("route_running") and self._abort("tower liftoff: rangefinder never read past the pad - never got off it?")
+        log.info(f"off the pad ({self._range_now():.2f} m, PX4 z {c.get('current_z'):+.2f}) - climbing on the rangefinder")
+        ax, n0, e0 = self.map.axis, c.get("current_x"), c.get("current_y")
+        ahead = lambda d: (c.get("current_x") + d * ax[0], c.get("current_y") + d * ax[1])
+        exit_point = (n0 + TOWER_EXIT_M * ax[0], e0 + TOWER_EXIT_M * ax[1])
+        first_tag = self.map.target(self.map.order[0]) if self.map.order else exit_point
+        stamp = blind = creep_at = past = edge = cleared_at = None
+        last = self._range_now()
+        board = last < TOWER_H_M / 2                           # what's under the rangefinder: helipad/rail, or the floor
+        hits, short_rng, started = 0, 0.0, time.monotonic()
+        self._rng_steer = True
+        self._state("tower: climb")
+        while self._active() and c.get("route_running"):
+            self._nav_stamp = now = time.monotonic()
+            if not self._flight_ok(climbing=True):
+                return False
+            reading = mavtap.range_reading()
+            rng, fresh = (reading[0], reading[1] != stamp) if reading else (None, False)
+            stamp = reading[1] if reading else stamp
+            if fresh:
+                if abs(rng - last) > TOWER_H_M / 2:
+                    board = rng < last                          # stepped down onto the helipad/a rail, or off it onto the floor
+                last = rng
+            beyond = edge is not None and (c.get("current_x") - edge[0]) * ax[0] + (c.get("current_y") - edge[1]) * ax[1] > TOWER_PAST_EDGE_M
+            short = board and not beyond                        # 0.5 m past the edge it's all floor (16:21 sank to 0.75 m over it)
+            if fresh and not short:
+                hits += 1
+                if hits == TOWER_EDGE_HITS and past is None:
+                    past, edge = ahead(TOWER_PAST_EDGE_M), ahead(0.0)
+                    self._over_tower, self._floor_tracking, self._floor_ref_z = False, True, c.get("current_z") + rng
+                    self._floor_seen.clear()
+                    self._state("tower: clearing the edge")
+                    log.info(f"off the tower: floor {rng:.2f} m under, {rng - short_rng:.2f} m deeper than the helipad top (slider says {TOWER_H_M:.2f})")
+            elif fresh and short:
+                hits, short_rng = 0, rng
+                if past is not None and cleared_at is None:
+                    past = ahead(TOWER_PAST_EDGE_M)             # helipad/rail still under us: clear of it only 0.5 m after the last hit
+            # height target over whatever the rangefinder sees. until clear of the tower: climb or hold, never down
+            if rng is None:
+                err, blind = 0.0, blind or now
+                if now - blind > TOWER_RNG_LOST_S:
+                    return self._abort(f"rangefinder lost for {TOWER_RNG_LOST_S:.1f} s on the tower start")
+            else:
+                blind = None
+                goal = TOWER_CLEAR_M if short else self.climb_m if cleared_at else TOWER_H_M + TOWER_CLEAR_M
+                err = (goal - rng if cleared_at and not short       # clear of the tower: both ways
+                       else min(TOWER_STEP_MAX_M, TOWER_STEP_UP_M + goal - rng) * min(1.0, (goal - rng) / (TOWER_EASE_M if short else TOWER_EASE_EDGE_M))
+                       if rng < goal else 0.0)                       # near it: climb hard, ease in, hold
+            lead = err
+            if rng is not None and rng + (TOWER_H_M if short else 0.0) > TOWER_CEILING_M:
+                lead = min(lead, 0.0)
+            with self._command_lock:
+                c.set("setpoint_z", c.get("current_z") - max(-TOWER_STEP_DN_M, min(TOWER_STEP_MAX_M, lead)))
+            if past is None:
+                if creep_at is None and rng and rng > TOWER_FWD_AT_M:
+                    creep_at, self._climbing = now, False
+                    self._state("tower: climb + creep")
+                if creep_at is not None:
+                    self._carrot_to_speed(exit_point, TOWER_EXIT_MS)
+                    if now - creep_at > TOWER_EXIT_M / TOWER_EXIT_MS + 3.0:
+                        return self._abort(f"no floor under the rangefinder after {TOWER_EXIT_M:.1f} m - not on a tower? take tower out of the route (tower slider: {TOWER_H_M:.2f} m)")
+                elif now - started > CLIMB_WAIT_S:
+                    return self._abort(f"tower climb stuck under {TOWER_FWD_AT_M:.2f} m for {CLIMB_WAIT_S:.0f} s")
+            elif cleared_at is None:
+                self._carrot_to_speed(past, TOWER_EXIT_MS)
+                if self._dist(past) < 0.15:
+                    cleared_at = now
+                    self._state("tower: down to route height, PX4 settling")
+            else:                                              # forward only, toward the first tag, while PX4 swallows the step
+                self._carrot_to_speed(first_tag, TOWER_EXIT_MS)
+                if rng is not None and not short and abs(rng - self.climb_m) < TOWER_HANDOVER_M and self._floor_settled():
+                    floor = c.get("current_z") + rng
+                    with self._command_lock:
+                        self._floor_ref_z, self._floor_tracking, self._rng_steer = floor, False, False
+                        c.set("setpoint_z", floor - self.climb_m)
+                    log.info(f"tower left: {rng:.2f} m over the floor, PX4 settled - route takes over")
+                    return True
+                if now - cleared_at > TOWER_SETTLE_S:
+                    return self._abort(f"PX4 height never settled after the tower edge ({TOWER_SETTLE_S:.0f} s)")
+            time.sleep(TICK_S)
+        return False
 
     def _measure_agl(self, agl, stamp, source):
         """Measured height above the pad (rangefinder / tag 0) - logged next to PX4's so a bad estimate shows."""
         if self._ground_z is None or not self._control_running or not all(type(v) in (int, float) and math.isfinite(v) for v in (agl, stamp)):
             return
         self._agl_meas = (agl, source, time.monotonic())
+        if source == "range" and self.ctx.get("current_armed") and (self._floor_tracking or self._rng_steer):
+            self._height_off = None     # tower start: PX4's z is only a relative handle. 17:48: a reading taken in the pad snap's
+            return                      # instant (-1.0) went stale here, never cleared -> "PX4 height off" safety land 1 s up
         if source == "range" and self.ctx.get("current_armed"):
             off = self._height() - agl
             self._note("PX4 height vs rangefinder", f"off by {round(off * 2) / 2:+.1f} m" if abs(off) >= PX4_HEIGHT_WARN_M else "agree")
             bad = abs(off) >= PX4_HEIGHT_WARN_M
             self._height_off = (off, self._height_off[1] if bad and self._height_off else time.monotonic()) if bad else None
 
+    def _pad_shift(self, dz, new_z):
+        """How far the pad moved in PX4's frame on a height reset. Both kinds happen with baro off (Nov 6):
+        18:28 +1.03 = PX4 moved its origin, pad moved with it (not following it climbed at 1.2 m/s -> safety land);
+        18:17 -0.15 = PX4 fixing a liftoff-gap error, pad didn't move (following it hovered ~10 cm high).
+        Only the rangefinder tells them apart: re-anchor the pad on it when it's fresh, else trust the delta."""
+        reading = mavtap.range_reading()
+        if not dz or self._ground_z is None or type(new_z) not in (int, float) or not math.isfinite(new_z):
+            return dz
+        if not reading or time.monotonic() - reading[1] > RESET_RANGE_AGE_S:
+            return dz
+        if self._over_tower and self._floor_ref_z is not None:
+            # over the helipad the rangefinder may be hitting its top OR the floor past its edge (19:14: PX4 reset -10.76
+            # onto a floor reading 3 cm into the climb). the two answers sit TOWER_H_M apart - take the one nearer PX4's own
+            hits = (new_z + reading[0] - self._ground_z, new_z + reading[0] - self._floor_ref_z)
+            return min(hits, key=lambda shift: abs(shift - dz))
+        return new_z + reading[0] - self._surface_ref()
+
     def _shift_frame(self, dn, de, dz):
-        """Everything stored in PX4's local frame, moved by a reset delta."""
+        """Everything stored in PX4's local frame, moved by a reset delta (dz = how far the pad moved)."""
         c = self.ctx
         for key, d in (("setpoint_x", dn), ("setpoint_y", de), ("setpoint_z", dz)):
             c.set(key, c.get(key) + d)
@@ -565,7 +849,8 @@ class PX4RawOffboard:
         if self._flight_origin is not None:
             n0, e0, yaw = self._flight_origin
             self._flight_origin = (n0 + dn, e0 + de, yaw)
-        for attr in ("_ground_z", "_floor_z", "_arm_z"):
+        self._floor_seen.clear()                                   # PX4 z just jumped: the stillness window starts over
+        for attr in ("_ground_z", "_floor_ref_z", "_floor_z", "_arm_z"):
             if getattr(self, attr) is not None:
                 setattr(self, attr, getattr(self, attr) + dz)
         self._fixes = {k: ((p[0] + dn, p[1] + de), rel, t) for k, (p, rel, t) in self._fixes.items()}
@@ -608,12 +893,20 @@ class PX4RawOffboard:
             "tag_n": r(fix.get("dn")), "tag_e": r(fix.get("de")),
             "tag_err": r(math.hypot(fix["fwd"], fix["right"])) if fix else "",
             "tag_age": r(now - fix["captured"], 2) if fix else "",
+            "tag_conf": fix.get("conf", ""),        # detector's read quality - lets us check if low-conf fixes are the bad ones
             "settle": settle.why if settle else "",
             "nudge_n": r(self._hover_offset[0]), "nudge_e": r(self._hover_offset[1]),
             "aiding": self._aiding,
             "agl_meas": r(self._agl_meas[0]) if self._agl_meas and time.monotonic() - self._agl_meas[2] < RANGE_AGE_S else "",
             "agl_src": self._agl_meas[1] if self._agl_meas and time.monotonic() - self._agl_meas[2] < RANGE_AGE_S else "",
-            "px4_agl": r(self._ground_z - self.ctx.get("current_z")) if self._ground_z is not None else "",
+            "px4_agl": r(self._height()) if self._ground_z is not None else "",
+            "tower": int(self._over_tower),
+            # PX4's own accuracy guess + the raw rangefinder, so a bad estimate shows up before it bites
+            "eph": r(self._lpos.get("eph"), 2), "evh": r(self._lpos.get("evh"), 2),
+            "rng": r(self._lpos.get("dist_bottom")), "rng_ok": int(bool(self._lpos.get("dist_bottom_valid"))) if self._lpos else "",
+            "stuck": r(stuck[0], 2) if (stuck := self._stuck_metric()) else "",
+            "trim": r(self._height_trim),      # how close to the STUCK_M landing, every tick
+            **mavtap.row(),
         }
 
     def _emit_arrows(self):
@@ -644,7 +937,7 @@ class PX4RawOffboard:
             self._pose_arrived = arrived
             if gap > POSE_STALL_LOG_S or late > POSE_STALL_LOG_S:
                 log.warning(f"pose stall: {gap * 1000:.0f} ms between odometry arrivals (Wi-Fi/rosbridge side), "
-                            f"handled {late * 1000:.0f} ms after arrival (laptop side)")
+                            f"handled {late * 1000:.0f} ms after arrival (laptop side), {self._link_note()}")
         if not self._sample("pose", payload):
             return
         position, velocity, q, rates = (payload.get(k) for k in ("position", "velocity", "q", "angular_velocity"))
@@ -690,7 +983,13 @@ class PX4RawOffboard:
         """What EKF2 is fusing. Optical flow (opt_flow) dropping out mid-hover =
         dead reckoning = the drone drifts and PX4 doesn't know it."""
         payload = payload or {}
+        was_resting = "vehicle_at_rest" in self._aiding.split()
         self._aiding = " ".join(k[3:] for k, v in sorted(payload.items()) if v is True and k.startswith("cs_"))
+        if was_resting and "vehicle_at_rest" not in self._aiding.split() and not self.ctx.get("current_armed"):
+            self._rest_drops.append(time.monotonic())
+            tap = mavtap.row()
+            log.info(f"PX4 stopped calling the drone at rest (on the ground, disarmed): vibration {tap['vib'] or '?'} m/s/s, "
+                     f"accel clipping {tap['clip'] if tap['clip'] != '' else '?'}, {self._restless()} drops in {REST_WINDOW_S:.0f} s")
         self._note("estimator aiding", self._aiding or "none")
         self._note("estimator faults", " ".join(k for k, v in sorted(payload.items())
                                                  if v is True and k.startswith(("fs_", "reject_"))) or "none")
@@ -770,8 +1069,14 @@ class PX4RawOffboard:
         if not self._fresh("health"):
             return "estimator health stale"
         if not self.ctx.get("position_valid"):
+            if self._restless() >= REST_DROPS_BAD and not self.ctx.get("current_armed"):
+                return (f"PX4 estimate invalid - it keeps deciding the drone isn't sitting still ({self._restless()}x in "
+                        f"{REST_WINDOW_S:.0f} s) and drops its position. Floor, hands off, nothing touching it; still flapping -> power-cycle and check the FC mount")
             return "PX4 estimate invalid"
         return None
+
+    def _restless(self):
+        return sum(1 for t in self._rest_drops if time.monotonic() - t <= REST_WINDOW_S)
 
     def _on_command_ack(self, payload):
         payload = payload or {}
@@ -801,7 +1106,9 @@ class PX4RawOffboard:
             self._generation += 1
             self._hover_running = self._control_running = False
             self._navigation_started = self._offboard_seen = False
-            self._ground_z = self._flight_origin = None
+            self._ground_z = self._flight_origin = self._floor_ref_z = None
+            self._over_tower = self._floor_tracking = self._rng_steer = self._trim_on = False
+            self._height_trim, self._trim_at = 0.0, None
             self._agl_meas = self._height_off = None
             self._fixes.clear()
             self._map_hits.clear()
@@ -830,9 +1137,11 @@ class PX4RawOffboard:
                         "acceleration": False, "attitude": False, "body_rate": False,
                         "thrust_and_torque": False, "direct_actuator": False,
                     })
+                    # position only. Nov 9 tried z=NaN + velocity: PX4 stopped following anything (climb told to rise, sank)
+                    out_z = self._out_z()
                     self.ros.publish(*TRAJECTORY_SETPOINT, {
                         "timestamp": stamp,
-                        "position": [self.ctx.get("setpoint_x"), self.ctx.get("setpoint_y"), self.ctx.get("setpoint_z")],
+                        "position": [self.ctx.get("setpoint_x"), self.ctx.get("setpoint_y"), out_z],
                         "yaw": self._yaw_command(),
                     })
             except Exception as exc:
@@ -843,10 +1152,21 @@ class PX4RawOffboard:
                         self.stop()
                         self._status(f"control stream failed: {exc}; Land NOT sent - take over on RC")
                 return
-            for axis in ("x", "y", "z"):
-                self.ctx.bus.emit(f"ro_sp{axis}",
-                                  round(self.ctx.get(f"setpoint_{axis}") * 100) / 100)
+            for axis, v in (("x", self.ctx.get("setpoint_x")), ("y", self.ctx.get("setpoint_y")), ("z", out_z)):
+                self.ctx.bus.emit(f"ro_sp{axis}", round(v * 100) / 100)
             threading.Event().wait(1.0 / LOOP_HZ)
+
+    def _out_z(self):
+        """setpoint_z as sent to PX4: minus the height trim, which creeps toward whatever keeps the rangefinder on climb_m."""
+        now = time.monotonic()
+        dt, self._trim_at = min(0.2, now - (self._trim_at or now)), now
+        reading = mavtap.range_reading()
+        if self._trim_on and reading and now - reading[1] < 0.3:
+            err = max(-0.5, min(0.5, self.climb_m - reading[0]))            # + = too low
+            self._height_trim = max(-HEIGHT_TRIM_MAX_M, min(HEIGHT_TRIM_MAX_M, self._height_trim + err * dt / HEIGHT_TRIM_TAU_S))
+            if not self._rng_steer:
+                return self.ctx.get("setpoint_z") - self._height_trim - HEIGHT_TRIM_P * err
+        return self.ctx.get("setpoint_z") - self._height_trim
 
     def _yaw_command(self):
         """Held heading, but never more than YAW_STEP_DEG from where the nose points now -
@@ -910,7 +1230,7 @@ class PX4RawOffboard:
         n0, e0, yaw = self._flight_origin
         dn, de = self.ctx.get("current_x") - n0, self.ctx.get("current_y") - e0
         along, side = dn * math.cos(yaw) + de * math.sin(yaw), -dn * math.sin(yaw) + de * math.cos(yaw)
-        if abs(side) > MAX_LATERAL_M + ENVELOPE_GROWTH * max(0.0, along) or not -ENVELOPE_BEHIND_M <= along <= HELIPAD_TO_TAG0_M + self.map.length + 0.5:
+        if abs(side) > MAX_LATERAL_M + ENVELOPE_GROWTH * max(0.0, along) or not -ENVELOPE_BEHIND_M <= along <= HELIPAD_TO_TAG0_M + max(self.map.length, self.map.planned) + 0.5:
             return "outside fixed flight envelope"
         return None
 
@@ -939,10 +1259,18 @@ class PX4RawOffboard:
             why = self._fixed_envelope_error() or why
         if self.ctx.get("current_armed") and self._tilted():
             why = "tilt outside tested envelope"
+        if self.ctx.get("current_armed") and not self._climbing:
+            why = self._position_stuck() or why
+        reading = mavtap.range_reading()
+        if reading and (not self._range or reading[1] > self._range[1]):
+            self._range = reading
+            self._watch_floor(reading[0])
+            self._measure_agl(*reading, "range")
         meas = self._agl_meas
-        if (self._hover_running and self._height_off and meas and meas[1] == "range" and time.monotonic() - meas[2] < RANGE_AGE_S
+        # Nov 6 18:06: PX4 said 1.4 m, tag and rangefinder said 0.7 - and this never ran: no range reading, and route flights were exempt
+        if ((self._hover_running or self._navigation_started) and self._height_off and meas and meas[1] == "range" and time.monotonic() - meas[2] < RANGE_AGE_S
                 and time.monotonic() - self._height_off[1] > PX4_HEIGHT_BAD_S):
-            why = f"PX4 height {self._height_off[0]:+.1f} m off the rangefinder - estimate drifting (check EKF2_BARO_NOISE)"
+            why = f"PX4 height {self._height_off[0]:+.1f} m off the rangefinder - estimate drifting (baro on? EKF2_BARO_CTRL should be 0)"
         if self._offboard_seen and self._fresh("mode") and (not self.ctx.get("current_armed") or self.ctx.get("current_flight_mode") != OFFBOARD_NAV_STATE):
             self.stop()
             self._status("pilot/PX4 left offboard - autonomy stopped")
@@ -952,10 +1280,15 @@ class PX4RawOffboard:
             why = "PX4 estimate invalid" if not fake else "PX4 lost all height sources (fake_hgt)"
             if self._climbing and self.ctx.get("current_armed") and self._valid_agl is not None and self._valid_agl < LIFTOFF_KILL_M:
                 log.warning(f"SAFETY KILL: {why} during liftoff, {self._valid_agl:.2f} m up - Land would be blind")
+                reading = mavtap.range_reading()
+                on_pad = self.ctx.get("route_running") and self._valid_agl < LIFTOFF_OFF_M and not (reading and reading[0] > LIFTOFF_OFF_M)
                 self.kill()
                 # Nov 2: the rangefinder reads under its minimum sitting on the pad; PX4 drops it the moment it
                 # calls itself in_air, and with the baro off there's no height until ~0.2 m up (6 of 9 died here)
-                self._status("PX4 lost height at liftoff - motors cut. It needs a backup height for the rangefinder gap: EKF2_BARO_CTRL = 1, EKF2_BARO_NOISE = 15")
+                # Nov 3 tried baro on at noise 15 to cover this gap - it dragged PX4's height 1.3-2x high in every flight after. don't
+                self._status("PX4 lost height at liftoff (rangefinder gap) - motors cut. Retry; if it keeps happening, tell Claude - not the baro")
+                if on_pad:
+                    self._retry_from_pad()
                 return False
         elif self._ground_z is not None and self.ctx.get("position_valid"):
             self._valid_agl = self._height()
@@ -965,6 +1298,7 @@ class PX4RawOffboard:
                     return False
                 armed = self.ctx.get("current_armed")
                 log.warning(f"SAFETY {'LAND' if armed else 'STOP'}: {why}")   # the reason first, then the command
+                log.warning(f"  at abort: {self._safety_context()}")
                 if armed:
                     self.land()
                 else:
@@ -1029,7 +1363,7 @@ class PX4RawOffboard:
                 with self._command_lock:
                     if not self._active(generation):
                         return False
-                    self._offboard_seen = True
+                    self._offboard_seen = bool(self.ctx.get("current_armed"))   # on the pad it isn't flying yet - _begin_flight sets it
                 self._status("offboard active")
                 return True
             if not self._prestream(generation):
@@ -1049,26 +1383,75 @@ class PX4RawOffboard:
             with self._command_lock:
                 ready = ready and self._active(generation)
                 if ready:
-                    self._offboard_seen = True
+                    self._offboard_seen = bool(self.ctx.get("current_armed"))
                 else:
                     self._failed_start(generation)
             return ready
 
-    def land(self):
+    def land(self, touchdown=False):
         with self._command_lock:
             if not self._active():
                 return False
             generation = self._cancel()
             self.dexi.land()
         self._status("land requested - awaiting flight telemetry")
-        threading.Thread(target=self._run_worker, args=(self._confirm_land, generation), daemon=True).start()
+        threading.Thread(target=self._run_worker, args=(lambda: self._confirm_land(touchdown), generation), daemon=True).start()
         return True
 
-    def _confirm_land(self):
+    def _soft_land(self, last=None):
+        """Planned landings: we fly down slowly in offboard, then PX4 Land for the last 15 cm.
+        Nov 6 18:17: PX4's Land came down at 0.65 m/s all the way - its 0.3 m/s crawl needs dist_bottom_valid,
+        never True with range as the height reference. Safety landings skip this: PX4 Land at once."""
+        c = self.ctx
+        deadline = time.monotonic() + DESCEND_TIMEOUT_S
+        log.info(f"height trim was {self._height_trim:+.2f} m over the route")
+        # trim off AND zeroed: the descent setpoint is PX4's own z + DESCEND_LEAD_M every tick, and a held trim comes straight
+        # off that lead - +0.25 left over = no descent at all until the timeout drops it on PX4 Land from wherever it is.
+        # 11-11 16:16/16:25 came down at 0.19 m/s only because the trim happened to be ~0 by then
+        self._trim_on, self._height_trim = False, 0.0
+        self._state("descend")
+        lean = (0.0, 0.0)
+        while self._active() and time.monotonic() < deadline:
+            self._nav_stamp = time.monotonic()
+            if not self._flight_ok():
+                return False                                # the watchdog already landed or stopped it
+            heights = [h for h in (self._height() if self._ground_z is not None else None,
+                                   (mavtap.range_reading() or (None,))[0]) if h is not None]
+            if not heights or min(heights) <= DESCEND_TO_M:
+                break                                       # lower of the two: a PX4 height glitch hands over early, never climbs back
+            fix = self._fixes.get(last)
+            fresh = fix and time.monotonic() - fix[2] < VISION_AGE_S
+            if fresh:
+                lean = tuple(max(-LAND_LEAN_MAX_M, min(LAND_LEAN_MAX_M, l + d * TICK_S / LAND_LEAN_TAU_S)) for l, d in zip(lean, fix[1]))
+            if last in self._seen:                          # route: steer onto the last tag all the way down. 11-11 15:53:
+                aim = self.map.target(last)                  # came down unsteered, drifted off tag 6 under 0.6 m
+                self._carrot_to((aim[0] + lean[0], aim[1] + lean[1]))
+            off = fresh and math.hypot(*fix[1]) > CENTER_OUT_M
+            c.set("setpoint_z", c.get("current_z") + (0.0 if off else DESCEND_LEAD_M))     # off the tag: stop, slide back, go on
+            time.sleep(TICK_S)
+        log.info(f"descend: handing over to PX4 Land at {min(heights):.2f} m" if heights else "descend: no height - PX4 Land")
+        return self.land(touchdown=True) if self._active() else False
+
+    def _touched_down(self):
+        """Planned landing, PX4 Land flying the last bit: cut the motors once the rangefinder says it's on the floor."""
+        deadline, since = time.monotonic() + TOUCHDOWN_WAIT_S, None
+        while self._active() and self.ctx.get("current_armed") and time.monotonic() < deadline:
+            reading = mavtap.range_raw()
+            since = (since or time.monotonic()) if reading and 0 <= reading[0] < TOUCHDOWN_RNG_M else None
+            if since and time.monotonic() - since >= TOUCHDOWN_S:
+                log.info(f"touchdown: rangefinder {reading[0]:.3f} m for {TOUCHDOWN_S:.1f} s - motors off")
+                return self.kill()
+            time.sleep(0.02)
+
+    def _confirm_land(self, touchdown=False):
         accepted = lambda: self._fresh("status") and self.ctx.get("nav_state") in (18, 20)
         if not self._wait_for(accepted, LAND_CONFIRM_S, "land NOT confirmed - take over on RC"):
             return
         self._status("landing mode confirmed")
+        if touchdown:
+            self._touched_down()
+            if not self._active():
+                return
         if self._wait_for(lambda: self._fresh("mode") and not self.ctx.get("current_armed")
                           and self._fresh("landed") and self.ctx.get("landed"),
                           60.0, "touchdown not confirmed - check the drone"):
@@ -1151,9 +1534,12 @@ class PX4RawOffboard:
     def run_route(self):
         with self._command_lock:
             if self.route is None or self._workers_busy():
-                self._status("previous flight worker is still running")
+                self._status("previous flight worker is still running" if self.route is not None else "no route configured")
                 return False
             why = self._preflight()
+            camera_age = time.monotonic() - (self.ctx.get("camera_at") or -math.inf)
+            if not why and camera_age > CAMERA_LIVE_S:
+                why = f"camera feed stalled ({camera_age:.0f} s since the last frame) - not starting the route. Wi-Fi? log.txt 'camera stall'"
             if why or self._camera_info is None:
                 self._status(why or "camera calibration unavailable")
                 return False
@@ -1179,7 +1565,7 @@ class PX4RawOffboard:
         self.ctx.bus.emit("climb_m", self.climb_m)
         self.ctx.bus.emit("route_view", self._view_report())
         if self._active() and self._control_running and self._ground_z is not None:
-            self.ctx.set("setpoint_z", self._ground_z - self.climb_m)
+            self.ctx.set("setpoint_z", self._hold_z())
         log.info(f"hover height -> {self.climb_m:.2f} m")
 
     @locked
@@ -1199,7 +1585,7 @@ class PX4RawOffboard:
     def set_tuning(self, payload):
         """Live route-calibration knobs. Values reset on restart; proven settings
         still belong in the constants at the top of this file."""
-        global CAM_HFOV_DEG, CAM_ROT_DEG, CAM_MIRROR, HELIPAD_TO_TAG0_M, TAG0_SIDE_M, SPEED_MS, ROUTE_TAGS, TAG_GAP_M
+        global CAM_HFOV_DEG, CAM_ROT_DEG, CAM_MIRROR, HELIPAD_TO_TAG0_M, TAG0_SIDE_M, SPEED_MS, ROUTE_TAGS, TAG_GAP_M, TOWER_H_M, ROUTE_FROM_TOWER
         if not isinstance(payload, dict):
             return
         if self._control_running or not self._fresh("mode") or self.ctx.get("current_armed"):
@@ -1211,17 +1597,21 @@ class PX4RawOffboard:
         limits = {
             "cam_hfov": (40.0, 100.0), "cam_rotation": (0, 270),
             "tag0_distance": (0.0, 5.0), "tag0_side": (-1.0, 1.0),
-            "route_speed": (0.1, 1.0), "tag_gap": TAG_GAP_RANGE_M,
+            "route_speed": (0.1, 1.0), "tag_gap": TAG_GAP_RANGE_M, "tower_height": (0.0, 2.0),
         }
         if key == "route_tags":
+            words = [t.strip().lower() for t in str(value).replace(" ", ",").split(",") if t.strip()]
+            tower = bool(words) and words[0] in ("tower", "t")      # only as the start: that's where the helipad is
             try:
-                tags = [int(t) for t in str(value).replace(" ", ",").split(",") if t.strip()]
+                tags = [int(t) for t in words[tower:]]
             except ValueError:
+                self._status("route: tag numbers, optionally starting with tower - e.g. tower,0,1")
                 return self._emit_tuning()
-            if len(tags) < 2 or len(set(tags)) != len(tags) or not set(tags) <= set(ROUTE_COLOR_BY_ID):
-                self._status(f"route needs 2+ different tags from {sorted(ROUTE_COLOR_BY_ID)}, e.g. 0,5")
+            if not tags or len(set(tags)) != len(tags) or not set(tags) <= set(ROUTE_COLOR_BY_ID):    # one tag = tower -> tag 0 -> land test
+                self._status(f"route needs different tags from {sorted(ROUTE_COLOR_BY_ID)}, e.g. tower,0 or 0,1")
                 return self._emit_tuning()
-            ROUTE_TAGS = value = tags
+            ROUTE_TAGS, ROUTE_FROM_TOWER = tags, tower
+            value = ["tower"] * tower + tags
         elif key == "cam_mirror":
             if not isinstance(value, bool):
                 return
@@ -1242,6 +1632,7 @@ class PX4RawOffboard:
             if key == "tag0_side": TAG0_SIDE_M = value
             if key == "route_speed": SPEED_MS = value
             if key == "tag_gap": TAG_GAP_M = value
+            if key == "tower_height": TOWER_H_M = value
         else:
             return
         log.info(f"tuning {key} -> {value}")
@@ -1252,7 +1643,7 @@ class PX4RawOffboard:
             "cam_hfov": CAM_HFOV_DEG, "cam_rotation": CAM_ROT_DEG,
             "cam_mirror": CAM_MIRROR, "tag0_distance": HELIPAD_TO_TAG0_M,
             "tag0_side": TAG0_SIDE_M, "route_speed": SPEED_MS,
-            "route_tags": ROUTE_TAGS, "tag_gap": TAG_GAP_M,
+            "route_tags": ["tower"] * ROUTE_FROM_TOWER + ROUTE_TAGS, "tag_gap": TAG_GAP_M, "tower_height": TOWER_H_M,
         }
         for key, value in values.items():
             self.ctx.bus.emit(f"tune_{key}", value)
@@ -1328,7 +1719,7 @@ class PX4RawOffboard:
             fwd = dn * math.cos(yaw) + de * math.sin(yaw)
             right = -dn * math.sin(yaw) + de * math.cos(yaw)
             self._last_fix = {"tag": tag_id, "fwd": fwd, "right": right, "dn": dn, "de": de, "captured": captured,
-                              "pose": pose, "altitude": altitude}
+                              "pose": pose, "altitude": altitude, "conf": det.get("confidence", "")}
             self._emit_fix(tag_id, fwd, right)
 
     def _project_tag(self, det, frame, attitude):
@@ -1402,7 +1793,7 @@ class PX4RawOffboard:
             **{k: f"{pose[k]:.4f}" for k in ("x", "y", "z", "vx", "vy")},
             "yaw": f"{pose['yaw']:.4f}", "alt": f"{self._last_fix['altitude']:.3f}",
             "sp_x": f"{c.get('setpoint_x'):.4f}", "sp_y": f"{c.get('setpoint_y'):.4f}",
-            "cam_rot": CAM_ROT_DEG, "cam_mirror": int(CAM_MIRROR),
+            "cam_rot": CAM_ROT_DEG, "cam_mirror": int(CAM_MIRROR), "conf": self._last_fix["conf"],
             "state": c.bus.last.get("route_state", ""), "pos_age": f"{time.time() - c.get('pos_stamp'):.3f}"})
 
     def _hover_test(self):
@@ -1416,14 +1807,15 @@ class PX4RawOffboard:
             if not was_armed and (why := self._takeoff_height_error()):
                 self._status(f"hover refused: {why}")
                 return self.stop()
-            if not self.arm() or not self.offboard_mode() or not self._active():
+            if not self.offboard_mode() or (not was_armed and not self._pad_sync()) or not self.arm() or not self._active():   # offboard first - see run_route
                 return self._abort("hover startup failed") if self._active() else None
             with self._command_lock:
                 if not self._begin_flight():
                     return
                 airborne = was_armed and not ground
                 self._ground_z = c.get("current_z") + self.climb_m if airborne else c.get("current_z")
-                self._floor_z = self._ground_z
+                self._floor_z = self._floor_ref_z = self._ground_z      # hover test is a floor thing - no tower
+                self._over_tower = False
                 self._carrot = (c.get("current_x"), c.get("current_y"))
                 c.set("setpoint_x", self._carrot[0])
                 c.set("setpoint_y", self._carrot[1])
@@ -1474,7 +1866,7 @@ class PX4RawOffboard:
                     return self._abort(f"never settled over tag {HOVER_TAG_ID} ({settle.why})")
                 self._state("hover settled" if held else f"hover: {settle.why}")
                 if self.hover_s and held_since and now - held_since >= self.hover_s:
-                    return self.land()
+                    return self._soft_land()
                 self.ctx.bus.emit("stability_error", f"{math.hypot(*settle.last[0]) * 100:.0f} cm")
                 time.sleep(TICK_S)
         except Exception as exc:
@@ -1493,11 +1885,12 @@ class PX4RawOffboard:
         return False
 
     @locked
-    def _steer_to_tag(self):
-        fix = self._fixes.get(HOVER_TAG_ID)
+    def _steer_to_tag(self, tag_id=HOVER_TAG_ID, offset=None, speed=HOVER_SPEED_MS):
+        fix = self._fixes.get(tag_id)
         if not self._active() or not fix or not 0 <= time.monotonic() - fix[2] <= VISION_AGE_S or math.hypot(*fix[1]) > HOVER_MAX_CORRECTION_M:
             return False
-        self._carrot_to_speed((fix[0][0] + self._hover_offset[0], fix[0][1] + self._hover_offset[1]), HOVER_SPEED_MS)
+        offset = self._hover_offset if offset is None else offset
+        self._carrot_to_speed((fix[0][0] + offset[0], fix[0][1] + offset[1]), speed)
         c = self.ctx
         dn, de = self._carrot[0] - c.get("current_x"), self._carrot[1] - c.get("current_y")
         k = min(1.0, HOVER_LEASH_M / max(math.hypot(dn, de), 1e-9))
@@ -1535,6 +1928,51 @@ class PX4RawOffboard:
 
     def _flight_ok(self, climbing=False):
         return self._active() and self._watchdog(self._token())
+
+    def _stuck_metric(self):
+        """(mismatch, flown, moved) over the last STUCK_WINDOW_S: PX4's velocity integrated vs its position change. None = too little history"""
+        poses = list(self._capture_poses)       # stamp, reset, x, y, z, vx, vy, ...
+        if not poses:
+            return None
+        last = poses[-1]
+        window = [p for p in poses if last[0] - p[0] <= STUCK_WINDOW_S and p[1] == last[1]]   # resets jump x/y on purpose
+        if last[0] - window[0][0] < STUCK_WINDOW_S * 0.9:
+            return None
+        flown = [sum(a[i] * (b[0] - a[0]) for a, b in zip(window, window[1:])) for i in (5, 6)]
+        moved = (last[2] - window[0][2], last[3] - window[0][3])
+        return math.dist(flown, moved), math.hypot(*flown), math.hypot(*moved)
+
+    def _position_stuck(self):
+        stuck = self._stuck_metric()
+        if not stuck or stuck[0] < STUCK_M:
+            return ""
+        return (f"PX4 position broken: its velocity says {stuck[1]:.2f} m in {STUCK_WINDOW_S:.1f} s, "
+                f"its position moved {stuck[2]:.2f} m - it can't tell where it is")
+
+    def _safety_context(self):
+        """One line of what the controller saw when it gave up, so events.txt alone explains an abort.
+        Never raises - it runs on the landing path."""
+        try:
+            c, fix, now = self.ctx, self._last_fix or {}, time.monotonic()
+            stuck, tap = self._stuck_metric(), mavtap.row()
+            f2 = lambda v: f"{v:+.2f}" if isinstance(v, (int, float)) else "?"
+            tag = (f"tag {fix['tag']} {math.hypot(fix['dn'], fix['de']):.2f} m off, {now - fix['captured']:.1f} s old"
+                   if fix else "no tag yet")
+            return (f"{c.bus.last.get('route_state', '')} | alt {self._altitude_src()[0]:.2f} m | "
+                    f"PX4 {f2(c.get('current_x'))},{f2(c.get('current_y'))} v {f2(c.get('current_vx'))},{f2(c.get('current_vy'))} | "
+                    f"setpoint {f2(c.get('setpoint_x'))},{f2(c.get('setpoint_y'))} | {tag} | "
+                    f"stuck {f'{stuck[0]:.2f}' if stuck else '?'} | eph {self._lpos.get('eph', '?')} | "
+                    f"flow q {tap['of_q'] if tap['of_q'] != '' else '?'} | aiding {self._aiding or '?'} | "
+                    f"pose {now - self._sample_stamps.get('pose', -math.inf):.1f} s old, {self._link_note()}")
+        except Exception as exc:
+            return f"context unavailable ({exc})"
+
+    def _link_note(self):
+        """Which side a telemetry stall is on: PX4's MAVLink arrives over the same Wi-Fi but not through rosbridge."""
+        age = mavtap.link_age()
+        if age is None:
+            return "MAVLink tap off - can't tell Wi-Fi from rosbridge"
+        return f"MAVLink {age:.1f} s old - " + ("Wi-Fi itself is stalling" if age > 1.0 else "Wi-Fi is fine, rosbridge/the Pi is behind")
 
     def _tilted(self):
         return max(abs(self.ctx.get("current_roll")), abs(self.ctx.get("current_pitch"))) > math.radians(TILT_LIMIT_DEG)
@@ -1583,10 +2021,13 @@ class PX4RawOffboard:
         if was_armed and not ground and not self._airborne():
             self._status("route refused: airborne state unknown")
             return self.stop()
-        if not was_armed and (why := self._takeoff_height_error()):
+        if not was_armed and (why := self._takeoff_height_error(check_z=not (ROUTE_FROM_TOWER and TOWER_H_M > 0))):
             self._status(f"route refused: {why}")
             return self.stop()
-        if not self.arm() or not self.offboard_mode() or not self._active():
+        # offboard FIRST, then arm. Nov 6 19:53 + 20:00: armed in Stabilized (RC stick = thrust, it had just refused
+        # "high throttle"), offboard 0.1 s later - airborne in 0.9 s, PX4 fell to fake_hgt, liftoff kill. every flight
+        # that armed already in offboard got PX4's own spool-up + takeoff ramp and lifted clean (in_air ~1.8 s)
+        if not self.offboard_mode() or (not was_armed and not self._pad_sync()) or not self.arm() or not self._active():
             return self._abort("route startup failed") if self._active() else None
         with self._command_lock:
             if not self._begin_flight():
@@ -1597,25 +2038,52 @@ class PX4RawOffboard:
             self._carrot = (c.get("current_x"), c.get("current_y"))
             airborne = was_armed and not ground
             self._ground_z = None if airborne else c.get("current_z")
-            climb_z = c.get("current_z") - (0 if airborne else self.climb_m)
+            self._floor_ref_z = None if airborne else self._ground_z + (TOWER_H_M if ROUTE_FROM_TOWER else 0.0)
+            self._over_tower, self._floor_tracking = not airborne and ROUTE_FROM_TOWER and TOWER_H_M > 0, False
+            climb_z = c.get("current_z") if airborne else self._hold_z()
             c.set("setpoint_z", climb_z)
             c.set("setpoint_heading", yaw)
         self._state("climb")
         self._climbing = not airborne
-        target_z = lambda: climb_z if self._ground_z is None else self._ground_z - self.climb_m
-        climbed = self._wait(lambda: abs(c.get("current_z") - target_z()) < 0.15 and abs(c.get("current_vz")) < TAKEOFF_VZ_MS, CLIMB_WAIT_S)
-        self._climbing = False
-        if not climbed:
-            return c.get("route_running") and self._abort("never reached hover height")
+        self._climb_tag = None
+        self._noted.pop("climb steering", None)    # log it fresh every flight
+        target_z = lambda: climb_z if self._ground_z is None else self._hold_z()
+        aiming = not airborne and self._ground_z - LIFTOFF_AIM_M < climb_z
+        if aiming:
+            c.set("setpoint_z", self._ground_z - LIFTOFF_AIM_M)
+
+        def climb_steer():
+            nonlocal aiming
+            reading = mavtap.range_reading()
+            if aiming and ((reading and reading[0] > LIFTOFF_OFF_M) or self._height() > self._ground_z - self._hold_z()):
+                aiming = False
+                c.set("setpoint_z", self._hold_z())
+                log.info(f"off the pad ({reading[0] if reading else self._height():.2f} m) - aiming at hover height now")
+            self._hold_pad_tag()
+        if self._over_tower:                       # tower start: rangefinder + vertical speed, its own liftoff -> route handoff
+            left = self._tower_takeoff()
+            self._climbing = False
+            if not left:
+                return
+        else:
+            climbed = self._wait(lambda: abs(c.get("current_z") - target_z()) < 0.15 and abs(c.get("current_vz")) < TAKEOFF_VZ_MS,
+                                 CLIMB_WAIT_S, steer=climb_steer)
+            self._climbing = False
+            log.info(f"climb {'done' if climbed else 'FAILED'}: {self._climb_report()}")
+            if not climbed:
+                return c.get("route_running") and self._abort("never reached hover height")
+        self._trim_on = True
         log.info(f"route {self.map.order}, {self.map.gap:.2f} m apart, {self.climb_m:.2f} m up: {self._view_report()}")
-        for tag_id in self.map.order:
-            if not self._fly_to_tag(tag_id):
+        for tag_id, next_id in zip(self.map.order, self.map.order[1:]):    # fly through: the tags steer, the lights check off
+            if not self._pass_tag(tag_id, next_id):
                 return c.get("route_running") and self._abort(f"lost at tag {tag_id}")
+        if not self._fly_to_tag(self.map.order[-1]):                         # stop + centre only where it lands
+            return c.get("route_running") and self._abort(f"lost at tag {self.map.order[-1]}")
         self._state("land")
         if self._wait(lambda: False, LAND_LED_S):
             return
         if self._active() and c.get("route_running"):
-            self.land()
+            self._soft_land(self.map.order[-1])
 
     def _fly_to_tag(self, tag_id):
         self._state(f"seek {tag_id}")
@@ -1636,12 +2104,18 @@ class PX4RawOffboard:
         if tag_id not in self._seen and not self._search(tag_id):
             return False
         self._settle = settle = Settle(self.ctx.get("setpoint_heading"))
-        started = time.monotonic()
+        started = seen_at = time.monotonic()
         while self._tick():
             fix = self._fixes.get(tag_id)
             if fix:
                 settle.observe(fix[1], fix[2])
-            self._carrot_to(self.map.target(tag_id))
+            target = self.map.target(tag_id)
+            self._carrot_to(target)
+            if settle.fresh(time.monotonic()) or self._carrot != target:    # still flying over from afar: may not be in view yet
+                seen_at = time.monotonic()
+            elif time.monotonic() - seen_at > TAG_LOST_S:
+                log.warning(f"lost sight of tag {tag_id} for {TAG_LOST_S:.1f} s while centering - not steering blind on PX4's position")
+                return False
             if self._settled(settle):
                 self._checkpoint(tag_id)
                 return True
@@ -1649,6 +2123,26 @@ class PX4RawOffboard:
             if time.monotonic() - started > CENTER_S or self._dist(departure) > MAX_SEGMENT_M:
                 return False
         return False
+
+    def _pass_tag(self, tag_id, next_id):
+        """Fly the line through tag_id toward next_id without stopping: every fix re-aims the line, the LED lights
+        once the tag is fixed and under/behind us. Missed it by PASS_MISS_M -> back to the stop-and-centre way."""
+        self._state(f"pass {tag_id}")
+        started = time.monotonic()
+        departure = (self.ctx.get("current_x"), self.ctx.get("current_y"))
+        while True:
+            mark, end = self.map._along(tag_id), self.map._along(next_id)      # every fix can re-learn the gap: re-read
+            if not self._tick() or time.monotonic() - started > TRANSIT_TIMEOUT_S or self._dist(departure) > MAX_SEGMENT_M:
+                return False
+            along = self.map.along_side(self.ctx.get("current_x"), self.ctx.get("current_y"))[0]
+            if tag_id in self._seen and along >= mark - PASS_EARLY_M:
+                self._checkpoint(tag_id)
+                return True
+            if along > mark + PASS_MISS_M:
+                log.warning(f"passed tag {tag_id} without a fix - going back to centre on it")
+                return self._fly_to_tag(tag_id)
+            carrot_along = self.map.along_side(*self._carrot)[0]
+            self._carrot_to(self.map.at(min(max(carrot_along, along) + PASS_LOOKAHEAD_M, end)))
 
     def _search(self, tag_id):
         self._state(f"search {tag_id}")
@@ -1690,6 +2184,7 @@ class PX4RawOffboard:
         if not self._active():
             return False
         log.warning(f"SAFETY {'LAND' if self.ctx.get('current_armed') else 'STOP'}: {why}")
+        log.warning(f"  at abort: {self._safety_context()}")
         self.land() if self.ctx.get("current_armed") else self.stop()
         self._status(why)
         return False
@@ -1704,8 +2199,8 @@ class PX4RawOffboard:
         for sample, name in ((self._range, "range"), (self._tag_alt, "tag")):
             if sample and 0 <= time.monotonic() - sample[1] < RANGE_AGE_S:
                 return sample[0], name
-        if self._ground_z is not None:
-            return self._ground_z - self.ctx.get("current_z") + TOWER_H_M, "z-pad"
+        if self._floor_ref_z is not None:
+            return self._floor_ref_z - self.ctx.get("current_z"), "z-pad"
         if self._floor_z is not None:
             return self._floor_z - self.ctx.get("current_z") + TOWER_H_M, "z-start"
         return 0.0, "unknown"
@@ -1757,7 +2252,7 @@ class PX4RawOffboard:
             time.sleep(0.02)
         return False
 
-    def _wait(self, is_ready, timeout):
+    def _wait(self, is_ready, timeout, steer=None):
         deadline = time.monotonic() + timeout
         while self._active() and self.ctx.get("route_running"):
             self._nav_stamp = time.monotonic()
@@ -1767,8 +2262,43 @@ class PX4RawOffboard:
                 return True
             if time.monotonic() > deadline:
                 return False
+            if steer:
+                steer()
             time.sleep(TICK_S)
         return False
+
+    def _hold_pad_tag(self):
+        """Route climb: stay over the tag under the pad, like the hover test does.
+        Nov 6 17:15 + 17:21: PX4 felt nothing while the climb slid 0.6 m sideways, the tag left the view
+        before centering started, and it landed steering on a position PX4 couldn't track."""
+        # ponytail: plain carrot chase - trails a steady slide by ~speed x PX4's lag (sim: 0.2 m at 0.15 m/s, vs 0.6 m
+        # unsteered). feed the tag's drift rate forward if centering after the climb keeps struggling
+        now = time.monotonic()
+        if self._climb_tag is None:
+            near = sorted((math.hypot(*f[1]), k) for k, f in list(self._fixes.items())
+                          if 0 <= now - f[2] <= VISION_AGE_S and math.hypot(*f[1]) <= HOVER_MAX_CORRECTION_M)
+            if not near:
+                return
+            self._climb_tag = near[0][1]
+            log.info(f"climb: holding over tag {self._climb_tag}, {near[0][0] * 100:.0f} cm off at {self._altitude_src()[0]:.2f} m up")
+        fix = self._fixes.get(self._climb_tag)
+        if self._steer_to_tag(self._climb_tag, (0.0, 0.0), CLIMB_STEER_MS):
+            self._note("climb steering", f"on tag {self._climb_tag}")
+        elif fix and 0 <= now - fix[2] <= VISION_AGE_S:
+            self._note("climb steering", f"PAUSED - tag {self._climb_tag} over {HOVER_MAX_CORRECTION_M:.1f} m off, too far to trust")
+        else:
+            self._note("climb steering", f"paused - tag {self._climb_tag} out of view, holding the setpoint")
+
+    def _climb_report(self):
+        """How far the climb had to steer to stay over the pad tag = how far PX4 slid without noticing."""
+        c = self.ctx
+        origin = self._flight_origin or (c.get("setpoint_x"), c.get("setpoint_y"))
+        steered = math.hypot(c.get("setpoint_x") - origin[0], c.get("setpoint_y") - origin[1])
+        fix = self._fixes.get(self._climb_tag) if self._climb_tag is not None else None
+        if not fix:
+            return f"{self._altitude_src()[0]:.2f} m up, no pad tag seen - nothing held it over the pad"
+        return (f"{self._altitude_src()[0]:.2f} m up, tag {self._climb_tag} {math.hypot(*fix[1]) * 100:.0f} cm off "
+                f"({time.monotonic() - fix[2]:.1f} s old), setpoint steered {steered:.2f} m from takeoff to stay over it")
 
     @locked
     def _init_setpoints(self):
@@ -1788,6 +2318,50 @@ class PX4RawOffboard:
             self.dexi.calibrate_level()
         self._status("level calibration sent - don't touch the drone for 10 s")
         return True
+
+    def _pad_sync(self):
+        """Disarmed on the pad, offboard streaming: catch PX4's 5 s height reset, then arm on cue (PAD_ARM_AFTER_S).
+        False only if the flight was stopped meanwhile."""
+        seen, deadline = self._z_reset_at, time.monotonic() + PAD_SYNC_WAIT_S
+        self._state("on the pad: timing the arm to PX4's height reset")
+        while self._active() and self._z_reset_at == seen and time.monotonic() < deadline:
+            time.sleep(TICK_S)
+        if not self._active():
+            return False
+        if self._z_reset_at == seen:
+            log.warning(f"no PX4 height reset in {PAD_SYNC_WAIT_S:.0f} s on the pad - arming anyway (fake_hgt can hit)")
+            return True
+        cue = self._z_reset_at + PAD_ARM_AFTER_S
+        while self._active() and time.monotonic() < cue:
+            time.sleep(TICK_S)
+        log.info(f"arming {PAD_ARM_AFTER_S:.1f} s after PX4's height reset - next one lands before in_air, the one after well clear of the liftoff")
+        return self._active()
+
+    def _retry_from_pad(self):
+        """liftoff kill with the drone still on the pad (see PAD_RETRIES): wait for PX4's height, run the route again.
+        Stop/Kill/another flight meanwhile bumps the generation and cancels it."""
+        now = time.monotonic()
+        self._pad_kills = [t for t in self._pad_kills if now - t < 60.0] + [now]
+        if len(self._pad_kills) > PAD_RETRIES:
+            return self._status(f"liftoff killed {len(self._pad_kills)} times in a minute - not retrying. tell Claude")
+        generation, attempt = self._generation, len(self._pad_kills)
+        # NOT pre-arm "pass": with no RC PX4 only reports pass once the offboard stream runs (16:49 waited for it 20 s, gave up).
+        # arm() refuses cleanly if PX4 still says no
+        ready = lambda: (not self.ctx.get("current_armed") and not self._workers_busy() and self.ctx.get("position_valid")
+                         and "rng_hgt" in self._aiding.split() and "fake_hgt" not in self._aiding.split())
+
+        def retry():
+            deadline, since = time.monotonic() + PAD_RETRY_WAIT_S, None
+            while time.monotonic() < deadline and self._generation == generation:
+                since = (since or time.monotonic()) if ready() else None
+                if since and time.monotonic() - since >= PAD_SETTLE_S:
+                    self._status(f"liftoff retry {attempt}/{PAD_RETRIES}: still on the pad, PX4's height is back - taking off again")
+                    return self.run_route()
+                time.sleep(0.2)
+            if self._generation == generation:
+                self._status("liftoff retry: PX4 never got its height back - not retrying")
+
+        threading.Thread(target=retry, daemon=True).start()
 
     def kill(self):
         with self._command_lock:

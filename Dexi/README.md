@@ -252,9 +252,9 @@ the stream stops, so the descent is included:
 | File | What's in it |
 |---|---|
 | `video.mp4` | Down camera at 10 fps with tag boxes, CMD/PX4 VEL arrows, and a text strip: time, mode, state, settle reason, height and its source, tag error, setpoint push, velocity, attitude, EKF aiding |
-| `ticks.csv` | One row per PX4 pose update (~20 Hz) with the same numbers |
+| `ticks.csv` | One row per PX4 pose update (~20 Hz) with the same numbers, plus PX4's accuracy guess (`eph`/`evh`), the raw rangefinder (`rng`), how close the position-broken check is to landing (`stuck`, lands at 0.45), how cleanly the tag was read (`tag_conf`, also `conf` in `tags.csv`), and from the MAVLink tap: flow quality and rate (`of_q`, `of_x`, `of_y`), vibration and accel clipping (`vib`, `clip`), EKF test ratios (`est_*`) |
 | `tags.csv` | One row per tag sighting (`flight_check.py` input) |
-| `events.txt` | The whole backend log for the flight, including the 60 s before it: button presses, commands, acks, state changes, PX4 failsafe flags, estimator aiding changes, live PX4 topics, ignored tag fixes, aborts |
+| `events.txt` | The whole backend log for the flight, including the 60 s before it: button presses, commands, acks, state changes, PX4 failsafe flags, estimator aiding changes, live PX4 topics, ignored tag fixes, aborts (each with an `at abort:` line of what the controller saw), climb steering, and PX4's own messages (`PX4 says: ...`, low flow quality, accel clipping) from the listen-only MAVLink tap on the Pi's TCP 5760 (`backend/px4_mavlink_tap.py`, `ENABLED = False` there if pose stalls show up) |
 
 The debug page (`/debug`) shows the same internals live: a Controller panel,
 a scrolling Flight log with a Copy button, the PX4 topic rates, and a REC chip.
