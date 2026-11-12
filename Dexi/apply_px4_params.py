@@ -11,9 +11,8 @@ from datetime import datetime
 from pathlib import Path
 
 # ===== SETTINGS =====
-CHANGES = {                    # Nov 2: baro as a weak backup through the liftoff rangefinder gap, not trusted in the air
-    "EKF2_BARO_CTRL": 1,
-    "EKF2_BARO_NOISE": 15,     # PX4's max - rangefinder wins whenever it reads
+CHANGES = {                    # Nov 6: baro OFF. Nov 3's "weak backup" (CTRL 1, NOISE 15) still dragged PX4's height
+    "EKF2_BARO_CTRL": 0,       # 1.3-2x high in every flight after (18:06: PX4 1.4 m, tag + rangefinder 0.7 m)
 }
 MUST_BE = {"EKF2_HGT_REF": 2, "EKF2_RNG_CTRL": 2}    # range height reference, range always on - only checked
 REBOOT_WAIT_S = 15
