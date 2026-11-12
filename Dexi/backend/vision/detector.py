@@ -60,6 +60,13 @@ APRILTAG_FAMILY = cv2.aruco.DICT_APRILTAG_36h11
 # a blurred tag edge is a wide grey ramp; bigger threshold windows still find it
 APRILTAG_WIN_MAX = 53        # OpenCV default 23
 APRILTAG_WIN_STEP = 8        # OpenCV default 10
+# tag confidence: OpenCV only says found / not found, so every tag read 100%. We re-read the tag's
+# cells ourselves - how cleanly each one is black or white (AprilTag's "decision margin" idea),
+# docked for every bit OpenCV had to error-correct. Nov 6 on recorded flights: still hovers 0.9+,
+# blurred passes 0.1-0.5. Synthetic: clean 0.96, 1.5 px blur 0.49
+APRILTAG_CELLS = 8           # 36h11 = 6x6 data cells inside a 1-cell black ring
+APRILTAG_CELL_PX = 8         # each cell resampled to this; only the middle half is read (edges are blur)
+APRILTAG_BAD_BITS_ZERO = 6   # this many wrong bits = 0% (OpenCV corrects up to 5 for 36h11)
 
 ICON_LABELS = ["wheat", "water", "gasoline", "toxic_fluid"]
 
@@ -127,8 +134,8 @@ class Detector:
         params = cv2.aruco.DetectorParameters()
         params.adaptiveThreshWinSizeMax = APRILTAG_WIN_MAX
         params.adaptiveThreshWinSizeStep = APRILTAG_WIN_STEP
-        self._aruco = cv2.aruco.ArucoDetector(
-            cv2.aruco.getPredefinedDictionary(APRILTAG_FAMILY), params)
+        self._tag_dict = cv2.aruco.getPredefinedDictionary(APRILTAG_FAMILY)
+        self._aruco = cv2.aruco.ArucoDetector(self._tag_dict, params)
 
     # -- April Tags ------------------------------------------------------
     def april_tags(self, img):
@@ -149,9 +156,26 @@ class Detector:
             # side + centre from the corners: the bbox grows up to 1.41x when the tag turns,
             # and the route uses side as a ruler (known printed size -> metres per pixel)
             side = float(np.mean(np.linalg.norm(pts - np.roll(pts, 1, axis=0), axis=1)))
-            out.append({"id": int(i), "confidence": 1.0, "bbox": [x, y, w, h],
-                        "side": side, "center": pts.mean(axis=0).tolist(), "corners": pts.tolist()})
+            confidence, margin, bad_bits = self._tag_confidence(gray, pts, int(i))
+            out.append({"id": int(i), "confidence": confidence, "margin": margin, "bad_bits": bad_bits,
+                        "bbox": [x, y, w, h], "side": side, "center": pts.mean(axis=0).tolist(), "corners": pts.tolist()})
         return out
+
+    def _tag_confidence(self, gray, pts, tag_id):
+        """(confidence 0-1, mean cell margin 0-1, wrong bits) for a tag OpenCV already decoded."""
+        n, k = APRILTAG_CELLS, APRILTAG_CELL_PX
+        square = np.float32([[0, 0], [n * k, 0], [n * k, n * k], [0, n * k]])
+        warp = cv2.warpPerspective(gray, cv2.getPerspectiveTransform(np.float32(pts), square), (n * k, n * k))
+        cells = warp.astype(float).reshape(n, k, n, k)[:, k // 4:-k // 4, :, k // 4:-k // 4].mean(axis=(1, 3))
+        ring, data = np.concatenate([cells[0], cells[-1], cells[1:-1, 0], cells[1:-1, -1]]), cells[1:-1, 1:-1]
+        black, white = float(np.median(ring)), float(np.percentile(data, 90))
+        if white - black < 1:
+            return 0.0, 0.0, APRILTAG_BAD_BITS_ZERO
+        middle = (black + white) / 2
+        margin = float(np.clip(np.abs(data - middle) / ((white - black) / 2), 0, 1).mean())
+        bits = (data > middle).astype(np.uint8)
+        bad = int(self._tag_dict.getDistanceToId(bits, tag_id, True)) + int((ring > middle).sum())
+        return round(max(0.0, margin * (1 - bad / APRILTAG_BAD_BITS_ZERO)), 3), round(margin, 3), bad
 
     # -- Bridge images: count the white bars on the black disc -----------
     def _bridge_images(self, gray):

@@ -161,7 +161,7 @@ class VisionPipeline:
                                   "_received_time": received, "_source_time": source,
                                   "_processed_time": time.monotonic(), "_navigation_source": "laptop"})
         for d in tags:
-            overlay.append(self._box(d["bbox"], f"tag {d['id']}", 1.0,
+            overlay.append(self._box(d["bbox"], f"tag {d['id']}", d.get("confidence", 1.0),
                                      ROUTE_COLOR_BY_ID.get(d["id"], "")))
 
         target = self._target_detection(images, w, h)
