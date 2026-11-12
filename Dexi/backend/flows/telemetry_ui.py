@@ -5,9 +5,15 @@ readouts. The rudimentary colour-grid map is a
 static dashboard widget.
 """
 import json
+import logging
 import math
+import time
 
 from config import VISION_FPS
+
+log = logging.getLogger("dexi.camera")
+CAMERA_STALL_S = 1.0          # gap between camera frames worth a log line. Nov 9 18:06/18:10: 5-9 s gaps on the tower + in the air
+                              # while PX4 telemetry stayed fresh - two routes landed "lost at tag 3"
 
 
 def convert_to_timestamp(payload):
@@ -49,6 +55,13 @@ class TelemetryUI:
         data = (payload or {}).get("data")
         if not data:
             return
+        now, last = time.monotonic(), self.ctx.get("camera_at")
+        if last is not None and now - last > CAMERA_STALL_S:     # late = stuck in the Wi-Fi; fresh = the Pi sent nothing
+            sampled = payload.get("_sample_time")
+            why = f"this one {now - sampled:.2f} s old - Pi side (camera/rosbridge sent nothing)" if sampled else \
+                  "this one > 1 s old - Wi-Fi backlog (move the laptop closer/line of sight)"
+            log.warning(f"camera stall: {now - last:.1f} s without a frame, {why}")
+        self.ctx.set("camera_at", now)
         # vision republishes the exact frame its boxes belong to. When it is
         # unavailable this stays a plain live camera feed.
         if self.frame_sink is None or not self.frame_sink(data, payload.get("_sample_time"),
