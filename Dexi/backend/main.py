@@ -29,6 +29,7 @@ from context import Bus, FlowContext
 from dashboard import Dashboard
 from dexi import DEFAULT_PI_URL, Dexi
 from logsetup import LOG_PATH, get_logger
+import px4_mavlink_tap
 from recorder import Recorder
 from rosbridge import RosBridge
 from flows.april_tag_scanner import AprilTagScanner
@@ -61,7 +62,8 @@ def build():
     scanner.navigation_owns_progress = True  # only confirmed centering completes navigation checkpoints
 
     # last, so on shutdown it closes the video after the controller's final "stopped"
-    tabs = [flash, scanner, mission_scanner, telemetry, vision, px4_tel, px4_off, Recorder(bus)]
+    recorder = Recorder(bus)
+    tabs = [flash, scanner, mission_scanner, telemetry, vision, px4_tel, px4_off, recorder]
 
     def kill_all():
         """Request force disarm through PX4, then stop lights.
@@ -76,6 +78,7 @@ def build():
 
     handlers = {
         "kill_all": lambda v: kill_all(),
+        "rec_toggle": lambda v: recorder.toggle(),
         # AprilTag Scanner
         "scan_mode": lambda v: vision.set_scan_mode(v),
         "scan_threshold": lambda v: vision.set_threshold(v),
@@ -161,6 +164,7 @@ def main():
             tab.start()
         else:
             log.info(f"{tab.name}: widgets only (set ENABLE_PX4 in config.py to run it)")
+    px4_mavlink_tap.start()     # PX4's own warnings + flow/vibration/EKF health into log.txt and ticks.csv
 
     def shutdown(*_):
         for tab in tabs:

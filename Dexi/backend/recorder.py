@@ -8,16 +8,20 @@ flight_logs/YYYYMMDD-HHMMSS/
   tags.csv    one row per tag sighting - flight_check.py reads this
   events.txt  the whole backend log for the flight: buttons, commands, acks,
               state changes, failsafe flags, aborts
+  *.ulg       PX4's own log of the flight, pulled off its SD card over MAVLink FTP
+              once the recording closes (get_ulogs.pull) - needs DEXI Wi-Fi
 
 Starts with the setpoint stream (Prepare / Arm / Hover test / Fly) and keeps
 rolling TAIL_S after it stops - or DISARM_TAIL_S after disarm - so the landing
-is on tape. It only listens to the bus, and all file work runs on its own
+is on tape. The Record button (rec_toggle) opens one by hand that stays open
+until pressed again, and also stops an automatic one early. It only listens to the bus, and all file work runs on its own
 thread so the vision worker never waits on the video encoder.
 """
 import base64
 import csv
 import logging
 import queue
+import re
 import threading
 import time
 from collections import deque
@@ -92,6 +96,7 @@ class Recorder:
         self.bus = bus
         self.root = Path(root or FLIGHT_LOG_DIR)
         self.dir = None                 # open session folder, None = idle
+        self._manual = False            # opened by the Record button: ignores the stream-stop tail
         self._q = queue.Queue(maxsize=500)
         self._thread = None
         self._log = LogTap(bus)
@@ -109,6 +114,10 @@ class Recorder:
             self._q.put(("_stop", None, 0.0))
             self._thread.join(5)
         ROOT_LOG.removeHandler(self._log)
+
+    def toggle(self):
+        """Record button. Queued so all file work stays on the worker thread."""
+        self._q.put(("_toggle", None, time.monotonic()))
 
     def _on_bus(self, topic, value):
         if topic in TOPICS:
@@ -132,12 +141,17 @@ class Recorder:
 
     def _handle(self, topic, value, t):
         now = time.monotonic()
+        if topic == "_toggle":
+            if self.dir is not None:
+                return self._close()
+            self._open()
+            self._manual = True
         if topic == "ro_control":
             if value == "streaming":
                 self._stop_at = None
                 if self.dir is None:
                     self._open()
-            elif self.dir is not None and self._stop_at is None:
+            elif self.dir is not None and self._stop_at is None and not self._manual:
                 self._stop_at = now + TAIL_S
         elif topic == "ro_armed" and value is False and self.dir is not None and self._stop_at is not None:
             self._stop_at = min(self._stop_at, now + DISARM_TAIL_S)
@@ -166,6 +180,7 @@ class Recorder:
         self.dir.mkdir(parents=True, exist_ok=True)
         self._t0 = self._status_at = time.monotonic()
         self._stop_at = None
+        self._manual = False
         self._files = {}                # csv name -> (file, DictWriter)
         self._video = None
         self._frames = 0
@@ -173,6 +188,7 @@ class Recorder:
         self._tick, self._overlay, self._arrows = {}, None, None
         self._log.attach(self.dir / "events.txt")
         log.info(f"recording flight -> {self.dir}")
+        self.bus.emit("rec_status", f"REC 0 s · {self.dir.name}")
 
     def _close(self):
         if self.dir is None:
@@ -184,6 +200,7 @@ class Recorder:
             f.close()
         self._log.detach()
         self.bus.emit("rec_status", f"saved {self.dir.name}")
+        threading.Thread(target=pull_ulogs, args=(self.dir,), daemon=True).start()
         self.dir = None
 
     def _row(self, name, row):
@@ -272,3 +289,29 @@ class Recorder:
         for i, line in enumerate(lines):
             cv2.putText(img, line[:110], (6, h + gap * (i + 1)), font, size, WHITE, 1, cv2.LINE_AA)
         return img
+
+
+ULOG_LINE = re.compile(r"\[logger\] (/fs/microsd/\S+\.ulg)")
+ULOG_WAIT_S = 2.0               # PX4 closes the file on disarm; the recording already ran DISARM_TAIL_S past that
+
+
+def pull_ulogs(folder):
+    """PX4's .ulg for this flight -> the flight folder. Names come from the '[logger] ...ulg' line PX4 sends on arming."""
+    try:
+        events = (folder / "events.txt").read_text(errors="replace")
+    except OSError:
+        return
+    paths = sorted(set(ULOG_LINE.findall(events)))
+    # Nov 11: no "[logger]" line all day (PX4 only sends its text to a connected ground station - no QGC, no line), so not
+    # one flight got its ulog. No name -> take whatever PX4 started logging while this recording ran (names = UTC time of day)
+    window = None if paths or "armed: True" not in events else (time.mktime(time.strptime(folder.name, "%Y%m%d-%H%M%S")), time.time())
+    if not paths and not window:
+        return
+    time.sleep(ULOG_WAIT_S)
+    try:
+        import get_ulogs                  # Dexi/ - main.py puts it on sys.path
+        got = get_ulogs.pull(paths, folder, say=log.info, window=window)
+        if len(got) < len(paths):
+            log.warning(f"PX4 logs: got {len(got)}/{len(paths)} for {folder.name} - by hand: cd Dexi && python3 get_ulogs.py <name>")
+    except Exception as exc:              # no Wi-Fi to the drone, pymavlink missing... the flight's other files are fine
+        log.warning(f"PX4 log pull for {folder.name} failed: {type(exc).__name__}: {exc} - by hand: cd Dexi && python3 get_ulogs.py <name>")

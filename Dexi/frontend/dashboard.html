@@ -133,6 +133,7 @@
               color:var(--ink-muted);font-size:11px}
  .sw s{font-family:var(--mono)}
  .sw em{max-width:56%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ .sw em+s{margin-left:0}
  .leds{flex:none;margin-bottom:4px}
  .scanstatus{display:flex;flex-direction:column;gap:3px;padding:2px;color:var(--ink-muted);
              font-size:11px;min-height:38px}
@@ -203,6 +204,7 @@
   <span class=chip id=link_pi><i class=dot></i>pi</span>
   <span class=chip id=link_vision><i class=dot></i>vision</span>
  </div>
+ <button class=s id=rec_btn onclick="act('rec_toggle')" title="record video + logs to backend/flight_logs/ (flights record on their own too)">Record</button>
  <button class=d onclick="act('kill_all')" title="force disarm - motors stop instantly, even mid-air">Kill all</button>
  <button class=s id=theme type=button>Theme</button>
 </header>
@@ -221,9 +223,9 @@
      <button class=s onclick="act('route_reset')">Reset</button>
     </div>
     <div class=fld style=margin-top:6px><label for=hgt>height</label>
-     <input type=range id=hgt min=0.2 max=3 step=0.1 value=1.5
+     <input type=range id=hgt min=0.2 max=3 step=0.1 value=2
             oninput="climb_m.value=this.value" onchange="act('route_climb',+this.value)">
-     <output id=climb_m for=hgt>1.5</output><u>m</u></div>
+     <output id=climb_m for=hgt>2</output><u>m</u></div>
    </div>
   </div>
  </section>
@@ -247,10 +249,10 @@
   <h3>LED override</h3>
   <!-- literal act() calls: test_dexi.py greps this file to match handlers to controls -->
   <div class=leds>
-   <label class=sw><input type=checkbox id=m_yellow onchange="act('flash_yellow',this.checked)"><i style="background:var(--led-yellow)"></i>yellow<s>0</s></label>
-   <label class=sw><input type=checkbox id=m_red onchange="act('flash_red',this.checked)"><i style="background:var(--led-red)"></i>red<s>1</s></label>
-   <label class=sw><input type=checkbox id=m_green onchange="act('flash_green',this.checked)"><i style="background:var(--led-green)"></i>green<s>2</s></label>
-   <label class=sw><input type=checkbox id=m_blue onchange="act('flash_blue',this.checked)"><i style="background:var(--led-blue)"></i>blue<s>3</s></label>
+   <label class=sw><input type=checkbox id=m_yellow onchange="act('flash_yellow',this.checked)"><i style="background:var(--led-yellow)"></i>yellow<em title="mission image: toxic fluid">toxic fluid</em><s>0</s></label>
+   <label class=sw><input type=checkbox id=m_red onchange="act('flash_red',this.checked)"><i style="background:var(--led-red)"></i>red<em title="mission image: gasoline · bridge 1">gasoline · bridge 1</em><s>1</s></label>
+   <label class=sw><input type=checkbox id=m_green onchange="act('flash_green',this.checked)"><i style="background:var(--led-green)"></i>green<em title="mission image: wheat · bridge 2">wheat · bridge 2</em><s>2</s></label>
+   <label class=sw><input type=checkbox id=m_blue onchange="act('flash_blue',this.checked)"><i style="background:var(--led-blue)"></i>blue<em title="mission image: water · bridge 3">water · bridge 3</em><s>3</s></label>
    <label class=sw><input type=checkbox id=m_purple onchange="act('flash_purple',this.checked)"><i style="background:var(--led-purple)"></i>purple<s>4</s></label>
    <label class=sw><input type=checkbox id=m_orange onchange="act('flash_orange',this.checked)"><i style="background:var(--led-orange)"></i>orange<s>5</s></label>
    <label class=sw><input type=checkbox id=m_magenta onchange="act('flash_magenta',this.checked)"><i style="background:var(--led-magenta)"></i>magenta<s>6</s></label>
@@ -326,6 +328,9 @@ const ROUTE=[[0,"yellow"],[1,"red"],[2,"green"],[3,"blue"],[4,"purple"],[5,"oran
 const LED={yellow:"#ff0",red:"#f00",green:"#0f0",blue:"#00f",purple:"#80f",orange:"#ff6400",magenta:"#f0f"};
 const $=id=>document.getElementById(id);
 
+// Record button: label follows the recorder, so a reload or an auto-started flight shows the truth
+function recBtn(v){const on=String(v).startsWith('REC'), b=$('rec_btn');
+  b.textContent=on?'Stop rec':'Record'; b.className=on?'d':'s'; b.title=v;}
 async function act(action,value){
   try{
     const response=await fetch('/action',{method:'POST',headers:{'Content-Type':'application/json'},
@@ -426,6 +431,7 @@ function apply(topic,value){
     case 'link_ros': link('link_ros',value); return;
     case 'link_pi':  link('link_pi',value);  return;
     case 'link_vision': link('link_vision',value); return;
+    case 'rec_status': recBtn(value); return;
   }
   const el=$(topic);
   if(el) el.textContent=NUM.includes(topic)?round2(value):value;   // textContent: ROS data
