@@ -30,6 +30,7 @@ from dashboard import Dashboard
 from dexi import DEFAULT_PI_URL, Dexi
 from logsetup import LOG_PATH, get_logger
 import px4_mavlink_tap
+import wifi_log
 from recorder import Recorder
 from rosbridge import RosBridge
 from flows.april_tag_scanner import AprilTagScanner
@@ -165,6 +166,7 @@ def main():
         else:
             log.info(f"{tab.name}: widgets only (set ENABLE_PX4 in config.py to run it)")
     px4_mavlink_tap.start()     # PX4's own warnings + flow/vibration/EKF health into log.txt and ticks.csv
+    wifi_log.start(dash.bus)    # Wi-Fi signal/rate + ping to the drone, 1 Hz -> wifi.csv, ticks.csv, log.txt
 
     def shutdown(*_):
         for tab in tabs:

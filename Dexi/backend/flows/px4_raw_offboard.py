@@ -32,6 +32,7 @@ from functools import wraps
 from flows.game_config import ROUTE_COLOR_BY_ID, ROUTE_ORDER, TAG_SPACING_M
 from logsetup import get_logger
 import px4_mavlink_tap as mavtap
+import wifi_log
 
 log = get_logger("route")
 
@@ -907,6 +908,7 @@ class PX4RawOffboard:
             "stuck": r(stuck[0], 2) if (stuck := self._stuck_metric()) else "",
             "trim": r(self._height_trim),      # how close to the STUCK_M landing, every tick
             **mavtap.row(),
+            **wifi_log.row(),
         }
 
     def _emit_arrows(self):

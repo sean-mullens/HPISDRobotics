@@ -3,3 +3,4 @@ roslibpy>=1.7
 opencv-contrib-python>=4.8  # cv2.aruco is required for AprilTag scanning
 numpy>=1.24
 pymavlink>=2.4.40  # read-only field data collection (../collect_field_data.py)
+pyobjc-framework-CoreWLAN; sys_platform == "darwin"  # Wi-Fi signal/rate in flight logs (wifi_log.py); ping still logs without it

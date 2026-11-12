@@ -6,6 +6,7 @@ flight_logs/YYYYMMDD-HHMMSS/
               state, height + where it came from, tag error, setpoint, aiding
   ticks.csv   every PX4 pose update (~20 Hz): px4_raw_offboard's flight_tick
   tags.csv    one row per tag sighting - flight_check.py reads this
+  wifi.csv    once a second: Wi-Fi signal, noise, link rate + ping delay/loss to the drone (wifi_log.py)
   events.txt  the whole backend log for the flight: buttons, commands, acks,
               state changes, failsafe flags, aborts
   *.ulg       PX4's own log of the flight, pulled off its SD card over MAVLink FTP
@@ -45,7 +46,7 @@ DISARM_TAIL_S = 2.0           # ...but stop this soon after PX4 says disarmed
 PREROLL_S = 60.0              # log lines from before the stream started that go in events.txt too (button, arm tries)
 LIVE_LOG_SKIP = ("vision performance",)   # already on the camera header; would bury the live log
 # -----------------------------------------
-TOPICS = {"ro_control", "ro_armed", "camera_frame", "vision_overlay", "flight_arrows", "flight_tick", "tag_fix"}
+TOPICS = {"ro_control", "ro_armed", "camera_frame", "vision_overlay", "flight_arrows", "flight_tick", "tag_fix", "wifi"}
 YELLOW, CYAN, GREEN, WHITE = (63, 210, 255), (255, 216, 63), (80, 220, 80), (255, 255, 255)   # BGR
 ROOT_LOG = logging.getLogger("dexi")
 
@@ -164,6 +165,8 @@ class Recorder:
             self._row("ticks", value)
         elif topic == "tag_fix":
             self._row("tags", value)
+        elif topic == "wifi":           # 1 Hz, also while PX4 telemetry is stalled - that's when it matters
+            self._row("wifi", value)
         elif topic == "vision_overlay":
             self._overlay = value
         elif topic == "flight_arrows":
