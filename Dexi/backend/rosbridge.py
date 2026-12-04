@@ -44,6 +44,10 @@ CLOCK_RTT_S = 0.30
 CLOCK_JUMP_S = 0.10         # plus both samples' RTT/2 - noise isn't a jump
 SAMPLE_AGE_S = 1.0
 SEND_TIMEOUT_S = 0.20       # expire reactor backlog instead of replaying old commands
+# roslibpy's reconnect backoff grows x2.7 per failed try up to an HOUR. a battery swap or a 2 min
+# Wi-Fi drop pushed the next try out minutes; Nov 13 19:58 the Wi-Fi was back and ROS never came
+# back in 3 h -> restart the whole stack. a connect attempt to rosbridge is cheap, so retry steadily.
+RECONNECT_MAX_S = 2.0
 
 
 def off_reactor(callback, name):
@@ -99,6 +103,7 @@ class RosBridge:
         self.host = parsed.hostname or "192.168.4.1"
         self.port = parsed.port or 9090
         self._client = roslibpy.Ros(host=self.host, port=self.port)
+        self._client.factory.set_max_delay(RECONNECT_MAX_S)
         self._topics = {}
         self._pubs = {}
         self._type_cache = {}

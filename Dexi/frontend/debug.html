@@ -261,9 +261,9 @@
   <div class=div></div>
   <h2>Tune<b>landed only</b></h2>
   <div class=fld><label for=hgt>height</label>
-   <input type=range id=hgt min=0.2 max=3 step=0.05 value=2
+   <input type=range id=hgt min=0.2 max=3 step=0.05 value=1.5
           oninput="climb_m.value=this.value" onchange="act('route_climb',+this.value)">
-   <output id=climb_m for=hgt>2</output><u>m</u></div>
+   <output id=climb_m for=hgt>1.5</output><u>m</u></div>
   <div class=fld><label for=route_tags>route</label>
    <input id=route_tags value="tower,0,1,2,3,4,5,6" size=18 title="Tags to fly, in order. Start with tower to take off from the Tower Helipad (tower slider = its height), leave it off for a floor takeoff. e.g. tower,0 = off the tower, over tag 0, land. Enter to set"
           onchange="tune('route_tags',this.value)"></div>
@@ -273,13 +273,16 @@
    <output id=tag_gap_out for=tag_gap>1.5</output><u>m</u></div>
   <div id=route_view style="font-size:12px;opacity:.8;margin:2px 0 6px"></div>
   <div class=fld><label for=hover_time>hover</label>
-   <input type=range id=hover_time min=0 max=300 step=5 value=60 title="Hover test: seconds over tag 0 once settled, then land. 0 = hold until Land"
+   <input type=range id=hover_time min=0 max=300 step=5 value=60 title="Hover test: seconds over the hover tag once settled, then land. 0 = hold until Land"
           oninput="hover_s.value=this.value" onchange="act('hover_time',+this.value)">
    <output id=hover_s for=hover_time>60</output><u>s</u></div>
+  <div class=fld><label for=hover_tag>hover tag</label>
+   <input type=number id=hover_tag min=0 max=6 value=0 style="width:4em" title="Hover test holds over this tag. Can't change mid-hover"
+          onchange="act('hover_tag',+this.value)"></div>
   <div class=fld><label for=route_speed>speed</label>
-   <input type=range id=route_speed min=0.05 max=0.5 step=0.05 value=0.4
+   <input type=range id=route_speed min=0.05 max=0.5 step=0.05 value=0.25
           oninput="route_speed_out.value=this.value" onchange="tune('route_speed',+this.value)">
-   <output id=route_speed_out for=route_speed>0.4</output><u>m/s</u></div>
+   <output id=route_speed_out for=route_speed>0.25</output><u>m/s</u></div>
   <div class=fld><label for=tag0_distance>tag 0</label>
    <input type=range id=tag0_distance min=0 max=5 step=0.05 value=1.5
           oninput="tag0_distance_out.value=this.value" onchange="tune('tag0_distance',+this.value)">
@@ -389,6 +392,7 @@ function apply(topic,value){
                            $('ro_control').dataset.armed=!!value; return;
     case 'climb_m':            slider('hgt','climb_m',value); return;
     case 'hover_s':            slider('hover_time','hover_s',value); return;
+    case 'hover_tag':          $('hover_tag').value=value; return;
     case 'tune_route_speed':   slider('route_speed','route_speed_out',value); return;
     case 'tune_tag0_distance': slider('tag0_distance','tag0_distance_out',value); return;
     case 'tune_tower_height':  slider('tower_height','tower_height_out',value); return;
@@ -504,9 +508,12 @@ function drawOverlay(){
 addEventListener('resize',drawOverlay);
 $('cam').addEventListener('load',drawOverlay);
 
+function listen(){
 const es=new EventSource('/events');
 es.onopen =()=>link('link_dash',true);
-es.onerror=()=>{link('link_dash',false); flightReady=false; flightHealth();};
+// the browser retries a dropped stream itself, but gives up for good if the backend answers with an error
+// mid-restart (readyState CLOSED) - start a fresh one so re-running the script never needs a page reload
+es.onerror=()=>{link('link_dash',false); flightReady=false; flightHealth(); if(es.readyState===EventSource.CLOSED) setTimeout(listen,2000);};
 es.onmessage=e=>{const m=JSON.parse(e.data);
   if(m.topic==='flight_enabled'){flightEnabled=m.value===true; flightHealth(); return;}
   if(m.topic==='flight_ready'){
@@ -515,4 +522,6 @@ es.onmessage=e=>{const m=JSON.parse(e.data);
     flightHealth(); return;
   }
   try{ apply(m.topic,m.value); }catch(err){ console.warn('[debug]',m.topic,err); }};
+}
+listen();
 </script>

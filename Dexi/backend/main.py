@@ -40,7 +40,7 @@ from flows.px4_raw_offboard import PX4RawOffboard
 from flows.px4_telemetry import PX4Telemetry
 from flows.telemetry_ui import TelemetryUI
 from flows.vision_pipeline import VisionPipeline
-from config import DASHBOARD_HOST, DASHBOARD_PORT, ENABLE_PX4, OPEN_BROWSER, PI_URL
+from config import DASHBOARD_HOST, DASHBOARD_PORT, ENABLE_PX4, NAV_TAGS, OPEN_BROWSER, PI_URL
 
 log = get_logger("main")
 
@@ -57,9 +57,9 @@ def build():
     telemetry = TelemetryUI(FlowContext(bus), ros, frame_sink=vision.submit)
     px4_tel = PX4Telemetry(FlowContext(bus), ros)
     px4_off = PX4RawOffboard(FlowContext(bus), dexi, ros, scanner.route, flash, enabled=ENABLE_PX4)
-    # The laptop detector owns navigation geometry. Native detections still drive
-    # the dashboard/LED, but must not advance the controller's single freshness clock.
-    scanner.tag_sink = lambda payload: px4_off.on_tags(payload) if payload.get("_navigation_source") == "laptop" else None
+    # ONE detector owns navigation geometry (config NAV_TAGS): python on the laptop, the Pi's C node onboard.
+    # The other still drives the dashboard/LED, but must not advance the controller's single freshness clock.
+    scanner.tag_sink = lambda payload: px4_off.on_tags(payload) if payload.get("_navigation_source") == NAV_TAGS else None
     scanner.navigation_owns_progress = True  # only confirmed centering completes navigation checkpoints
 
     # last, so on shutdown it closes the video after the controller's final "stopped"
@@ -95,6 +95,8 @@ def build():
         "flash_period": lambda v: flash.set_period(int(v)),
         "flash_master_off": lambda v: flash.master_off(),
         "flash_restart": lambda v: flash.restart(),
+        "beep": lambda v: px4_mavlink_tap.play_tune(),
+        "flow_check": lambda v: px4_mavlink_tap.flow_check(lambda text: bus.emit("ro_command", text)),
         # PX4 offboard owns the whole sequence; split control paths race each other
         "ro_arm": lambda v: px4_off.arm(),
         "ro_disarm": lambda v: px4_off.disarm(),
@@ -108,6 +110,7 @@ def build():
         "ro_stop_route": lambda v: px4_off.stop_route(),
         "route_climb": lambda v: px4_off.set_climb(v),
         "hover_time": lambda v: px4_off.set_hover_time(v),
+        "hover_tag": lambda v: px4_off.set_hover_tag(v),
         "route_tune": lambda v: px4_off.set_tuning(v),
     }
 
@@ -120,7 +123,7 @@ def build():
             return handler(value)
         return guarded
     for action in handlers:
-        if (action.startswith("ro_") or action in {"route_climb", "hover_time", "route_tune"}) and action not in emergency:
+        if (action.startswith("ro_") or action in {"route_climb", "hover_time", "hover_tag", "route_tune"}) and action not in emergency:
             handlers[action] = flight_gate(handlers[action])
     bus.emit("flight_enabled", ENABLE_PX4)
 

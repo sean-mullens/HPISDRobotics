@@ -11,10 +11,10 @@ if ! grep -qi raspberry /proc/device-tree/model 2>/dev/null; then
     SSH_OPTS="-o ControlMaster=auto -o ControlPath=/tmp/dexi-ssh-%C -o ControlPersist=60"
     ssh() { command ssh $SSH_OPTS "$@"; }
     export RSYNC_RSH="ssh $SSH_OPTS"
-    echo "[setup] copying the Pi runtime to $PI_SSH:~/Dexi"
-    ssh "$PI_SSH" 'mkdir -p ~/Dexi/pi'
-    rsync -az config.py setup.sh "$PI_SSH:~/Dexi/"
-    rsync -az pi/*.py "$PI_SSH:~/Dexi/pi/"
+    echo "[setup] copying Dexi to $PI_SSH:~/Dexi (the brain flies from there now)"
+    # Nov 23: whole tree - backend + frontend + pi/wheels (the Pi has no internet). the Pi's own flight_logs stay put
+    rsync -az --exclude .venv --exclude __pycache__ --exclude .git --exclude flight_logs --exclude ulogs \
+        --exclude '*.params' --exclude '*.log' --exclude '*.ulg' ./ "$PI_SSH:~/Dexi/"
     ssh "$PI_SSH" 'rm -f ~/Dexi/pi/flight_owner.py ~/Dexi/pi/stability.py ~/Dexi/pi/run_flight.sh ~/Dexi/pi/test_flight_transport.py ~/Dexi/pi/test_hardware_safety.py ~/Dexi/pi/test_setup.py'
     ssh -t "$PI_SSH" "chmod +x ~/Dexi/setup.sh && ~/Dexi/setup.sh $*"
     echo "[setup] done - the Pi services start now and on every boot"
@@ -73,6 +73,33 @@ Environment=PYTHONUNBUFFERED=1
 Restart=on-failure
 RestartSec=5
 User=root
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+# Nov 23: the brain (backend/main.py) flies onboard, so a Wi-Fi drop mid-route doesn't end the route.
+# venv from pi/wheels only - no internet here. Debian without python3-venv has no ensurepip: pip comes from its wheel
+if ! "$ROOT/.venv/bin/python" -c 'import flask, roslibpy, cv2, numpy, pymavlink' 2>/dev/null; then
+    echo "[setup] building the brain's venv from pi/wheels (offline, ~1 min)"
+    [ -x "$ROOT/.venv/bin/python" ] || python3 -m venv "$ROOT/.venv" 2>/dev/null || python3 -m venv --without-pip "$ROOT/.venv"
+    "$ROOT/.venv/bin/python" -m pip --version >/dev/null 2>&1 || "$ROOT/.venv/bin/python" "$(ls "$ROOT"/pi/wheels/pip-*.whl)/pip" install -q --no-index "$ROOT"/pi/wheels/pip-*.whl
+    "$ROOT/.venv/bin/python" -m pip install -q --no-index --find-links "$ROOT/pi/wheels" flask roslibpy opencv-contrib-python-headless numpy pymavlink
+fi
+sudo tee /etc/systemd/system/dexi-brain.service >/dev/null <<EOF
+[Unit]
+Description=Dexi brain - flight controller + dashboard (backend/main.py), onboard
+After=dexi-rosbridge.service dexi-agent.service
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=$ROOT/.venv/bin/python $ROOT/backend/main.py
+WorkingDirectory=$ROOT/backend
+Environment=DEXI_ONBOARD=1 PX4_LINK=tcp:127.0.0.1:5760 PYTHONUNBUFFERED=1
+Restart=always
+RestartSec=2
+TimeoutStopSec=5
+User=$USER
 
 [Install]
 WantedBy=multi-user.target
@@ -195,7 +222,11 @@ if [ -f /etc/systemd/system/dexi-rosbridge.service ]; then
     sudo systemctl restart dexi-rosbridge.service
 fi
 
+sudo systemctl enable dexi-brain.service
+sudo systemctl restart dexi-brain.service
+
 echo "[setup] hardware agent listening on port $PI_PORT"
+echo "[setup] Pi: $(tr -d '\0' </proc/device-tree/model), $(nproc) cores, $(free -m | awk '/Mem:/{print $2" MB RAM"}'), $(python3 -V), $(df -h "$ROOT" | awk 'NR==2{print $4" free"}'), load $(cut -d' ' -f1-3 /proc/loadavg)"
 # Flight commands use the dashboard's one controller over rosbridge. Remove the
 # abandoned second owner so it cannot publish competing Offboard messages.
 sudo systemctl disable --now dexi-flight.service 2>/dev/null || true

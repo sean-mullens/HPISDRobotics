@@ -6,7 +6,7 @@ streams it on mavlink-router's TCP port (Oct 17 field report: OPTICAL_FLOW_RAD 1
 1 Hz, VIBRATION 0.5 Hz). Nov 6: three "arm not accepted" with no reason, and drift we could only
 blame on the flow sensor by elimination. This puts that evidence in log.txt and every ticks.csv row.
 
-Sends nothing: no HEARTBEAT (PX4 can't count us as a GCS and failsafe when we leave), no commands.
+Sends nothing but the dashboard's beep (PLAY_TUNE): no HEARTBEAT (PX4 can't count us as a GCS and failsafe when we leave), no commands.
 Reconnects forever. Pi off or no pymavlink -> the dashboard runs without it, blank columns.
 """
 import math
@@ -15,14 +15,14 @@ import socket
 import threading
 import time
 
-from config import PI_ADDRESS
+from config import LINK_HOST
 from logsetup import get_logger
 
 log = get_logger("mav")
 
 # ------==== [MAVLINK TAP SETTINGS] ====------
 ENABLED = True                    # off if "pose stall" warnings show up - this adds ~10-20 KB/s on the Wi-Fi
-LINK = f"tcp:{PI_ADDRESS}:5760"   # mavlink-router's tcp server on the Pi, works with QGC open
+LINK = f"tcp:{LINK_HOST}:5760"   # mavlink-router's tcp server on the Pi, works with QGC open
 RETRY_S = 5.0                     # between reconnect attempts
 SILENT_S = 5.0                    # nothing from PX4 this long -> drop the socket and reconnect (Pi rebooted)
 STALE_S = {                       # a reading older than this goes in ticks.csv as blank. ~2.5x each stream's rate
@@ -31,7 +31,19 @@ STALE_S = {                       # a reading older than this goes in ticks.csv 
     "VIBRATION":        4.5,
 }
 FLOW_BAD_Q = 50                   # flow quality (0-255) under this gets logged. Oct 17 bench, sitting still: 98-115
+FLOW_CHECK_S = 6.0                # Dec 2: flow check button - hold it ~0.5 m up, props OFF, slide it ~1 m in this long
+FLOW_CHECK_MIN_M = 0.4            # ...saw less than this = sensor blind (Oct 1: flow 0 while it really slid 1 m/s)
 FLOW_BAD_S = 0.5                  # ...once it stays under this long, so one bad frame isn't news
+# "McDonald's Beep" sheet (q=196, 8va) for the dashboard's beep button, PX4 tune syntax (src/lib/tunes).
+# PX4 octaves sit 2 above the sheet's: O3 A = 880 Hz. so O4 F# = F#6 1480 Hz, O4 B = B6 1976 Hz, O3 B = B5 988 Hz
+# MS = staccato (the dotted notes), the tie in bar 4-5 = one B16. one bar per chunk, the repeat's last empty bar dropped
+BEEP_TUNE = ("MF T196 L8 O4 "
+             "F#<B>F#<B>F# P8P4 "                       # bar 1
+             "P2 F#<B>F# P8 "                           # 2
+             "P8 F#<B>F#<B>F# P4 "                      # 3
+             "P2 MS F#8. B16.B16.B16. MN B16 "          # 4, last B tied into 5
+             "P2P4P8P16. "                              # 5
+             "MS B16.B16.B16.B16. MN F#<B>F#<B>F#")     # 6
 # --------------------------------------------
 
 latest = {}                                             # message type -> (monotonic, msg)
@@ -54,6 +66,8 @@ def on_statustext(msg):
 
 def on_flow(msg):
     now = time.monotonic()
+    if state.get("check") is not None:
+        state["check"].append((now, msg))
     if msg.quality >= FLOW_BAD_Q:
         if state["flow_bad_logged"]:
             log.info(f"flow quality back to {msg.quality}")
@@ -159,17 +173,66 @@ def run():
             time.sleep(RETRY_S)
             continue
         reachable = True
+        state["link"] = link
         log.info(f"PX4 MAVLink tap: listening on {LINK}")
         try:
             listen(link)
             log.warning(f"PX4 MAVLink tap: nothing from PX4 for {SILENT_S:.0f} s - reconnecting")
         except Exception as exc:
             log.warning(f"PX4 MAVLink tap dropped: {exc}")
+        state["link"] = None
         try:
             link.close()
         except Exception:
             pass
         time.sleep(RETRY_S)
+
+
+def play_tune(tune=BEEP_TUNE):
+    """PX4's buzzer plays it (the arming beeper). PX4's own alerts cut it off. silent = CBRK_BUZZER set or no buzzer"""
+    link = state.get("link")
+    if not link:
+        raise RuntimeError(f"no MAVLink link to PX4 ({LINK}) - can't beep")
+    tune = tune.replace(" ", "").encode()                 # pymavlink 2.4.50 has no PLAY_TUNE_V2 -> the old PLAY_TUNE: tune[30] + tune2[200],
+    link.mav.play_tune_send(0, 0, tune[:30], tune[30:])     # PX4 reads them as one string. 0,0 = whichever PX4
+    log.info("beep tune sent")
+
+
+def flow_check(report):
+    """Dec 2: is the flow sensor itself blind, or just the floor? integrates what it sees while you carry it by hand"""
+    if not state.get("link"):
+        raise RuntimeError(f"no MAVLink link to PX4 ({LINK}) - can't read the flow sensor")
+    if state.get("check") is not None:
+        return
+    state["check"] = []
+    report(f"flow check: hold the drone ~0.5 m over the floor (props off), slide it ~1 m sideways - {FLOW_CHECK_S:.0f} s")
+
+    def finish():
+        time.sleep(FLOW_CHECK_S)
+        got, state["check"] = state["check"], None
+        x = y = 0.0
+        zero = ranged = 0
+        for (t0, _), (t1, m) in zip(got, got[1:]):
+            zero += m.integrated_x == 0 and m.integrated_y == 0
+            if m.integration_time_us <= 0 or not m.distance > 0:
+                continue                                    # no range = can't turn angle into metres
+            ranged += 1
+            dt = m.integration_time_us / 1e6
+            x += (m.integrated_x - m.integrated_xgyro) / dt * m.distance * (t1 - t0)
+            y += (m.integrated_y - m.integrated_ygyro) / dt * m.distance * (t1 - t0)
+        if len(got) < 5:
+            return report(f"flow check: only {len(got)} flow messages in {FLOW_CHECK_S:.0f} s - PX4 isn't streaming OPTICAL_FLOW_RAD")
+        q = sorted(m.quality for _, m in got)[len(got) // 2]
+        rng = sorted(m.distance for _, m in got)[len(got) // 2]
+        seen = math.hypot(x, y)
+        verdict = ("OK - matches if you moved it ~that far" if seen >= FLOW_CHECK_MIN_M else
+                   "BLIND - clean the lens/film, check nothing hangs in its view, retry over the game mat with even light")
+        text = (f"flow check: saw {seen:.2f} m (x {x:+.2f} y {y:+.2f}) | {zero}/{len(got) - 1} frames zero counts | "
+                f"q {q} | range {rng:.2f} m ({ranged} ranged) -> {verdict}")
+        (log.info if seen >= FLOW_CHECK_MIN_M else log.warning)(text)
+        report(text)
+
+    threading.Thread(target=finish, daemon=True, name="flow-check").start()
 
 
 def start():

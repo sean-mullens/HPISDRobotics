@@ -15,7 +15,7 @@ import base64
 import threading
 import time
 
-from config import ENABLE_VISION, USE_FAKE_CAMERA, VISION_FPS, VISION_WIDTH
+from config import ENABLE_VISION, NAV_TAGS, USE_FAKE_CAMERA, VISION_FPS, VISION_WIDTH
 from flows.game_config import BRIDGE_IMAGE_COLOR, MISSION_IMAGE_COLOR, ROUTE_COLOR_BY_ID
 from logsetup import get_logger
 
@@ -54,8 +54,8 @@ class VisionPipeline:
     def submit(self, b64_jpeg, captured=None, received=None, source=None):
         """Queue the newest frame for laptop-side detection. False = not taken,
         so the caller shows the frame itself."""
-        if not self.ready or self.scan_mode == "off":
-            return False
+        if not self.ready or self.scan_mode == "off" or (self.scan_mode == "apriltag" and NAV_TAGS == "native"):
+            return False                    # native: the Pi's C node finds the tags, don't burn the CPU decoding twice
         with self._lock:
             self._frame = (b64_jpeg, captured, received, source)
         self._wake.set()
@@ -159,7 +159,7 @@ class VisionPipeline:
 
         self.scanner.on_apriltag({"detections": tags, "w": w, "h": h, "_sample_time": captured,
                                   "_received_time": received, "_source_time": source,
-                                  "_processed_time": time.monotonic(), "_navigation_source": "laptop"})
+                                  "_processed_time": time.monotonic(), "_navigation_source": "python"})
         for d in tags:
             overlay.append(self._box(d["bbox"], f"tag {d['id']}", d.get("confidence", 1.0),
                                      ROUTE_COLOR_BY_ID.get(d["id"], "")))

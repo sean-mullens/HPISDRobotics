@@ -8,17 +8,18 @@ Signal/noise/rate need the CoreWLAN binding (macOS only):  .venv/bin/python -m p
 Without it - or off a Mac - those columns stay blank and the ping still logs.
 """
 import re
+import socket
 import subprocess
 import threading
 import time
 
-from config import PI_ADDRESS
+from config import ONBOARD, PI_ADDRESS
 from logsetup import get_logger
 
 log = get_logger("wifi")
 
 # ------==== [WIFI LOG SETTINGS] ====------
-ENABLED = True
+ENABLED = not ONBOARD       # on the Pi there's no laptop link to measure from here
 PERIOD_S = 1.0                # one reading + one ping this often (a ping is ~100 bytes: nothing next to the camera)
 SLOW_MS = 150.0               # ping slower than this, or lost, gets a log line. same-room Wi-Fi is a few ms
 STALE_S = 3.0                 # reading older than this goes in ticks.csv as blank
@@ -69,6 +70,22 @@ def pinger():
         time.sleep(5.0)
 
 
+def mac_ip():
+    """the Mac's own address toward the Pi. Nov 23: 'no service response' for minutes = Mac had hopped to the phone hotspot (172.20.10.x)"""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect((PI_ADDRESS, 9))
+            return s.getsockname()[0]
+    except OSError:
+        return "no network"
+
+
+def where():
+    ip = mac_ip()
+    same = ip.rsplit(".", 1)[0] == PI_ADDRESS.rsplit(".", 1)[0]
+    return f"Mac at {ip}" + ("" if same else " - NOT ON DEXI Wi-Fi (phone hotspot / other network grabbed it), rejoin DEXI")
+
+
 def run(bus):
     if radio() == ("", "", "", ""):
         log.info("Wi-Fi signal/rate unavailable (pip install pyobjc-framework-CoreWLAN) - logging ping to the drone only")
@@ -83,7 +100,7 @@ def run(bus):
         bad = lost > 0 or (ping is not None and ping > SLOW_MS)
         if bad != state["bad"]:
             state["bad"] = bad
-            detail = f"signal {rssi} dBm, noise {noise} dBm, rate {rate} Mbps"
+            detail = f"signal {rssi} dBm, noise {noise} dBm, rate {rate} Mbps, {where()}"
             (log.warning if bad else log.info)(f"Wi-Fi to the drone: {'ping LOST' if lost else f'ping {ping:.0f} ms'} - {detail}" if bad
                                                  else f"Wi-Fi to the drone back to normal: ping {ping:.0f} ms - {detail}")
 

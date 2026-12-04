@@ -22,7 +22,7 @@ for a completed gate.
 - [ ] Verify only the laptop controller can publish `/fmu/in/offboard_control_mode` and `/fmu/in/trajectory_setpoint`. Stop/disable any stock DEXI Offboard manager that remains active; pausing its UI is not enough.
 
 ## 2. PX4 SITL acceptance
-
+`
 - [ ] Reproduce the exact laptop → rosbridge → PX4 message path in SITL, using the installed PX4 message definitions where possible.
 - [ ] Inspect received `OffboardControlMode` and `TrajectorySetpoint` messages. Confirm their timestamps, finite XYZ position/yaw values, `position=True`, `velocity=False`, and expected publication rate.
 - [ ] Prove the lifecycle: Prepare stream → arm → Offboard → climb → hover/route → Land → fresh landed + disarmed confirmation.

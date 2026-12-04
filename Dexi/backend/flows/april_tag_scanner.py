@@ -27,6 +27,17 @@ def apriltag_detections(payload):
     return "no april tags detected", "black"
 
 
+def from_native(payload):
+    """the Pi's C node (apriltag_msgs AprilTagDetectionArray) -> the python detector's shape.
+    no w/h: it runs on the full /cam0 image, so the controller fills them from camera_info"""
+    payload = payload or {}
+    dets = [{"id": d.get("id"), "corners": [[c.get("x"), c.get("y")] for c in d.get("corners") or []],
+             "center": [(d.get("centre") or {}).get("x"), (d.get("centre") or {}).get("y")],
+             "confidence": min(1.0, (d.get("decision_margin") or 0) / 100)}   # margin ~0-200ish, not a probability
+            for d in payload.get("detections") or [] if isinstance(d, dict) and not d.get("hamming")]   # bit-fixed reads = misreads
+    return {**payload, "detections": dets, "_navigation_source": "native"}
+
+
 class AprilTagScanner:
     name = "April Tag Scanner"
     ENABLED = True
@@ -50,7 +61,7 @@ class AprilTagScanner:
 
     def start(self):
         self.set_apriltag_enabled(self.ctx.get("aprilTagToggle"))
-        self.ros.subscribe("/apriltag_detections", self.on_apriltag,
+        self.ros.subscribe("/apriltag_detections", lambda p: self.on_apriltag(from_native(p)),
                            message_type="apriltag_msgs/msg/AprilTagDetectionArray")
 
     # -- dashboard entry points -----------------------------------------

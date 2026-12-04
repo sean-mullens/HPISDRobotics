@@ -67,6 +67,11 @@ APRILTAG_WIN_STEP = 8        # OpenCV default 10
 APRILTAG_CELLS = 8           # 36h11 = 6x6 data cells inside a 1-cell black ring
 APRILTAG_CELL_PX = 8         # each cell resampled to this; only the middle half is read (edges are blur)
 APRILTAG_BAD_BITS_ZERO = 6   # this many wrong bits = 0% (OpenCV corrects up to 5 for 36h11)
+# glare: over the dark floor mats the camera brightens until the white paper saturates and bleeds over the
+# tag's black (Nov 12 18:33: "black" read 170, floor 124, paper 253 - 3 of 42 frames decoded). Paper is the
+# only thing that bright, so everything more than this far under the brightest pixel is called black.
+# Same 42 frames: 8 -> 24, 15 -> 13, 25 -> 6. 0 false tags on the 150 tagless frames. 0 turns it off
+APRILTAG_GLARE_DROP = 8
 
 ICON_LABELS = ["wheat", "water", "gasoline", "toxic_fluid"]
 
@@ -147,6 +152,10 @@ class Detector:
             scale = 0.5
             corners, ids, _ = self._aruco.detectMarkers(
                 cv2.resize(gray, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA))
+        if ids is None and APRILTAG_GLARE_DROP:
+            scale = 1.0
+            corners, ids, _ = self._aruco.detectMarkers(
+                np.where(gray >= int(gray.max()) - APRILTAG_GLARE_DROP, 255, gray // 2).astype(np.uint8))
         out = []
         if ids is None:
             return out

@@ -18,7 +18,7 @@ fix() { printf '  \033[31mFIX\033[0m %s\n' "$*"; FIXES+=("$*"); }
 done_() {
     echo; echo "========== summary =========="
     if [ ${#FIXES[@]} -eq 0 ]; then
-        echo "all green - start the dashboard: python3 main.py"
+        echo "all green - watch the dashboard: ./watch.sh  (the brain already runs on the Pi)"
     else
         for f in "${FIXES[@]}"; do echo " - $f"; done
         echo "fix those top to bottom (earlier ones cause later ones), then rerun ./doctor.sh"
@@ -29,7 +29,8 @@ done_() {
 echo "== laptop"
 [ -x .venv/bin/python ] && .venv/bin/python -c 'import flask, roslibpy, cv2, numpy' 2>/dev/null \
     && ok "venv has flask/roslibpy/opencv" || fix "laptop packages missing - run ./install.sh on normal internet"
-pgrep -f 'Dexi/main.py|Dexi/backend/main.py' >/dev/null && echo "  (note: a dashboard is running - restart it after this so it reconnects clean)"
+# Nov 23: the brain runs on the Pi. a laptop main.py is a 2nd rosbridge client and both refuse to fly
+pgrep -f 'Dexi/main.py|Dexi/backend/main.py' >/dev/null && fix "a laptop dashboard (main.py) is running - stop it, the brain is on the Pi now: use ./watch.sh"
 
 echo "== Wi-Fi"
 if ! nc -z -G 3 "$PI_HOST" 22 2>/dev/null; then
@@ -37,8 +38,17 @@ if ! nc -z -G 3 "$PI_HOST" 22 2>/dev/null; then
     done_
 fi
 ok "Pi answers on $PI_HOST"
-if ! ssh "$PI_SSH" true 2>/dev/null; then
-    fix "ssh $PI_SSH needs a password - run: ssh-copy-id $PI_SSH"
+# Nov 23: competitions = dozens of networks. crowded 2.4 GHz is the classic way the link dies mid-flight
+air=$(system_profiler SPAirPortDataType 2>/dev/null)
+read -r chan band < <(echo "$air" | awk '/Current Network Information:/{f=1} f&&/Channel:/{gsub(/[(,]/,"",$3); print $2, $3; exit}')
+sig=$(echo "$air" | awk '/Current Network Information:/{f=1} f&&/Signal \/ Noise:/{print $4; exit}')
+same=$(echo "$air" | awk '/Other Local Wi-Fi Networks:/{f=1} f&&/Channel:/{print $2}' | grep -cx "${chan:-x}")
+echo "  DEXI Wi-Fi: channel ${chan:-?} ${band:-?}, signal ${sig:-?} dBm, $same other networks on this channel"
+[ "$band" = 2GHz ] && echo "  (note: 2.4 GHz - at a venue move the DEXI AP to a quiet 5 GHz channel; keep the laptop within ~5 m of the field)"
+[ "${sig:-0}" -lt -70 ] 2>/dev/null && echo "  (note: signal under -70 dBm - move the laptop closer to the drone)"
+# ControlPath=none: update.sh's password login stays open 60 s and hid a missing key (Nov 23 watch.sh denied)
+if ! command ssh -o ControlPath=none -o ConnectTimeout=5 -o BatchMode=yes "$PI_SSH" true 2>/dev/null; then
+    fix "the Pi doesn't have this laptop's key - run ./watch.sh once (asks the Pi password one time)"
     done_
 fi
 ok "ssh works"
@@ -65,6 +75,8 @@ pgrep -f micro_ros_agent >/dev/null && ok "micro-ROS agent running (PX4 <-> ROS)
 pgrep -f px4_offboard_manager >/dev/null && fix "stock offboard manager is running - rerun ./setup.sh"
 pgrep -f 'led_service|led_flight_mode_status' >/dev/null && fix "stock LED nodes running (fight dexi-agent for the ring) - rerun ./setup.sh"
 
+systemctl is-active -q dexi-brain && curl -s -o /dev/null -m 2 http://127.0.0.1:1881/ && ok "dexi-brain flying code up (dashboard :1881 on the Pi)" \
+    || fix "dexi-brain not running: journalctl -u dexi-brain -n 40 (never set up? ./setup.sh)"
 if systemctl is-active -q dexi-rosbridge && curl -s -o /dev/null -m 3 http://127.0.0.1:9090/; then
     ok "rosbridge answering on 9090"
 else
@@ -76,7 +88,7 @@ n=$(journalctl -u dexi-rosbridge -b --no-pager 2>/dev/null | grep -c "stopped an
 topics=$(timeout 15 ros2 topic list --no-daemon 2>/dev/null)
 if ! echo "$topics" | grep -q '^/fmu/out/'; then
     fix "no PX4 topics on the Pi. POWER-CYCLE THE DRONE (battery off/on) - PX4 won't rejoin a restarted agent. Still none after? the FC<->Pi link is down: journalctl -u dexi -b | grep -i -E 'agent|serial|session'"
-elif timeout 8 ros2 topic echo /fmu/out/vehicle_odometry --qos-reliability best_effort --once >/dev/null 2>&1; then
+elif timeout 25 ros2 topic echo /fmu/out/vehicle_odometry --qos-reliability best_effort --once >/dev/null 2>&1; then   # Nov 23: 8 s false-alarmed - CLI start on a CM4 busy restarting the brain
     ok "PX4 odometry flowing on the Pi ($(echo "$topics" | grep -c '^/fmu/out/') /fmu/out topics)"
 else
     fix "PX4 topics listed but no odometry arrives - PX4 stopped publishing: POWER-CYCLE THE DRONE"
@@ -92,6 +104,6 @@ while IFS= read -r line; do FIXES+=("${line#FIX }"); done < <(echo "$remote" | g
 
 echo "== laptop -> Pi"
 nc -z -G 3 "$PI_HOST" 9090 2>/dev/null && ok "laptop reaches rosbridge :9090" \
-    || fix "laptop can't reach $PI_HOST:9090 (rosbridge) - camera and telemetry stay blank"
+    || echo "  (note: laptop can't reach $PI_HOST:9090 rosbridge - fine, the brain talks to it on the Pi)"
 grep -q '^ENABLE_PX4 = True' config.py || echo "  (note: ENABLE_PX4 = False in config.py - flight buttons stay locked on purpose)"
 done_

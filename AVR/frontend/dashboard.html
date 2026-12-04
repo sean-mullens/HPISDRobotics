@@ -501,9 +501,12 @@ function drawOverlay(){
 addEventListener('resize',drawOverlay);
 $('cam').addEventListener('load',drawOverlay);
 
+function listen(){
 const es=new EventSource('/events');
 es.onopen =()=>link('link_dash',true);
-es.onerror=()=>{link('link_dash',false); flightReady=false; flightHealth();};
+// the browser retries a dropped stream itself, but gives up for good if the backend answers with an error
+// mid-restart (readyState CLOSED) - start a fresh one so re-running the script never needs a page reload
+es.onerror=()=>{link('link_dash',false); flightReady=false; flightHealth(); if(es.readyState===EventSource.CLOSED) setTimeout(listen,2000);};
 es.onmessage=e=>{const m=JSON.parse(e.data);
   seen[m.topic]=performance.now()-1000*(Number.isFinite(m.age_s)?m.age_s:Infinity);
   if(m.topic==='flight_enabled'){flightEnabled=m.value===true; flightHealth(); return;}
@@ -518,4 +521,6 @@ es.onmessage=e=>{const m=JSON.parse(e.data);
     flightHealth(); return;
   }
   try{ apply(m.topic,m.value); }catch(err){ console.warn('[dash]',m.topic,err); }};
+}
+listen();
 </script>

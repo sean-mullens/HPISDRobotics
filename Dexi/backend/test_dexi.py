@@ -384,17 +384,52 @@ _setup = (HERE.parent / "setup.sh").read_text()
 _update = (HERE.parent / "update.sh").read_text()
 assert "disable --now dexi-flight.service" in _setup
 assert "s/offboard:=true/offboard:=false/g" in _setup  # stock DEXI manager off
-assert "setup.sh\" --update" in _update and "rsync -az pi/*.py " in _setup  # update = setup minus bringup patch
+assert "setup.sh\" --update" in _update and "rsync -az --exclude .venv" in _setup  # update = setup minus bringup patch
+assert "DEXI_ONBOARD=1" in _setup and "--no-index" in _setup  # Nov 23: brain flies onboard, venv offline from pi/wheels
 assert not (HERE / "flows" / "stability_control.py").exists()
 assert not (HERE.parent / "pi" / "flight_owner.py").exists()
 assert "FLIGHT_TOKEN" not in (HERE.parent / "config.py").read_text()
 print("PASS: dashboard wiring, single flight controller and deployment contracts")
 
+from unittest.mock import patch as _p  # noqa: E402
+_patch_saved = lambda mod, path: _p.object(mod, "SAVED_TUNING", path)
+# Pi keeps debug-page knobs across brain restarts; the beep fits PLAY_TUNE
+import tempfile  # noqa: E402
+import px4_mavlink_tap  # noqa: E402
+assert len(px4_mavlink_tap.BEEP_TUNE.replace(" ", "")) < 230 and "beep" in _in_code   # PLAY_TUNE: 30 + 200 chars
+_sent = []
+px4_mavlink_tap.state["link"] = type("L", (), {"mav": type("M", (), {"play_tune_send": lambda *a: _sent.append(a)})()})()
+px4_mavlink_tap.play_tune()
+px4_mavlink_tap.state["link"] = None
+# Dec 2: flow check - 0.2 rad/s at 0.5 m for 5 s of 10 Hz messages = 0.5 m seen; all-zero counts = BLIND
+for _rate, _want in ((0.2, "saw 0.50 m"), (0.0, "BLIND")):
+    _said = []
+    px4_mavlink_tap.state["link"], _real_sleep, _real_thread = object(), px4_mavlink_tap.time.sleep, px4_mavlink_tap.threading.Thread
+    px4_mavlink_tap.threading.Thread = lambda target, **k: type("T", (), {"start": lambda self: target()})()
+    px4_mavlink_tap.time.sleep = lambda s: px4_mavlink_tap.state["check"].extend(
+        (i * 0.1, type("F", (), dict(integrated_x=_rate * 0.008, integrated_y=0.0, integrated_xgyro=0.0, integrated_ygyro=0.0,
+                                     integration_time_us=8000, distance=0.5, quality=100))()) for i in range(51))
+    px4_mavlink_tap.flow_check(_said.append)
+    px4_mavlink_tap.time.sleep, px4_mavlink_tap.threading.Thread, px4_mavlink_tap.state["link"] = _real_sleep, _real_thread, None
+    assert _want in _said[-1] and px4_mavlink_tap.state["check"] is None, _said
+assert (_sent[0][3] + _sent[0][4]).decode() == px4_mavlink_tap.BEEP_TUNE.replace(" ", "") and len(_sent[0][3]) == 30
+_was = {"tower_height": offboard_mod.TOWER_H_M, "route_tags": ",".join(map(str, ["tower"] * offboard_mod.ROUTE_FROM_TOWER + offboard_mod.ROUTE_TAGS))}
+with tempfile.TemporaryDirectory() as _tmp:
+    _file = Path(_tmp) / "tuning.json"
+    _file.write_text(json.dumps({"tower_height": 1.45, "route_tags": "tower,0"}))
+    with _patch_saved(offboard_mod, _file):
+        _flight._replay_tuning()
+        assert offboard_mod.TOWER_H_M == 1.45 and offboard_mod.ROUTE_TAGS == [0] and offboard_mod.ROUTE_FROM_TOWER
+for _k, _v in _was.items():
+    _flight.set_tuning({"key": _k, "value": _v}, saved=True)
+assert offboard_mod.TOWER_H_M == _was["tower_height"]
+print("PASS: beep tune and saved tuning")
+
 # -- ENABLE_PX4=False refuses every flight action with 403; emergencies stay live --
 import queue  # noqa: E402
 from unittest.mock import patch as _patch  # noqa: E402
 _emergency = {"kill_all", "ro_land", "ro_stop_route"}
-_gated = {a for a in _in_code if a.startswith("ro_") or a in {"route_climb", "hover_time", "route_tune"}} - _emergency
+_gated = {a for a in _in_code if a.startswith("ro_") or a in {"route_climb", "hover_time", "hover_tag", "route_tune"}} - _emergency
 _client = _dash.app.test_client()
 with _patch.object(main, "ENABLE_PX4", False):
     for _action in sorted(_gated):
@@ -617,6 +652,16 @@ mission.on_detections({"detections": [{"label": "gasoline", "confidence": 0.9}]}
 assert spy2.seen[-1] == ("missionImageState", "red"), spy2.seen
 mission.set_enabled(False)
 
+# -- glare: a real frame from Nov 12 18:33 (paper saturated, tag black washed to 170) still reads tag 0 ----
+import cv2  # noqa: E402
+from vision import detector as tag_detector  # noqa: E402
+glare_frame = cv2.imread(str(HERE / "vision" / "glare_tag.png"), cv2.IMREAD_GRAYSCALE)
+glare_detector = tag_detector.Detector()
+assert [d["id"] for d in glare_detector.april_tags(glare_frame)] == [0]
+tag_detector.APRILTAG_GLARE_DROP = 0        # and it is the glare pass that reads it
+assert glare_detector.april_tags(glare_frame) == []
+tag_detector.APRILTAG_GLARE_DROP = 8
+
 # -- one scan mode owns the LED at a time ------------------------------------
 from flows.vision_pipeline import VisionPipeline  # noqa: E402
 mode_april = AprilTagScanner(ctx(), FakeRos(), SpyFlash())
@@ -815,6 +860,61 @@ class ControllerSafety(unittest.TestCase):
         off._fixes[0] = ((1.5, 2.5), (0.5, 0.5), 0.0)
         return off
 
+    def test_hover_climb_lands_when_tag_slides_in_px4_frame(self):
+        # Nov 23 12:26: flow blind over bare cardboard, drone slid 0.5 m, PX4 saw 0.07 m, still in "hover climb"
+        off = self.flying()
+        off._hover_running = True
+        def spot(n, tag=0):
+            off._fixes[tag] = ((n, 2.5), (0.5, 0.5), flight.time.monotonic())
+            flight.time.sleep(0.002)                               # a new camera fix each time
+            return off._hover_slid()
+        for n in (1.5, 1.5, 1.5, 1.5, 1.5):
+            self.assertEqual(spot(n), "")
+        self.assertEqual(spot(1.95), "")                           # one 0.45 m fix = camera wobble (Nov 3, Nov 13 19:41), not a slide
+        self.assertEqual(spot(2.05), "")
+        self.assertEqual(spot(2.05), "")                           # 0.45: median not past HOVER_SLIDE_M yet
+        self.assertIn("slid 0.55 m", spot(2.05))                    # median of the latest 5 moved -> the drone did
+        off._tag_home = None
+        for n in (1.5,) * 5 + (2.05,) * 3:
+            spot(n)
+        self.assertFalse(off._wait_hover(lambda: False, 5.0))
+        self.assertIn(("land",), off.dexi.calls)
+
+    def test_on_the_pad_setpoint_follows_px4_until_liftoff(self):
+        # Dec 1: Sep 30 20:32 - PX4 dead-reckoned 11 cm on the pad, fixed setpoint -> flew it off at liftoff
+        off = self.flying()
+        rng = lambda d: flight.mavtap.latest.__setitem__("OPTICAL_FLOW_RAD", (flight.time.monotonic(), type("Flow", (), {"distance": d})))
+        try:
+            off._off_pad = False
+            off.ctx.set("current_z", 0.0)
+            rng(0.04)
+            off.ctx.set("current_x", 1.1); off.ctx.set("current_y", 2.05)     # phantom drift while sitting still
+            self.assertTrue(off._pad_follow())
+            self.assertEqual((off.ctx.get("setpoint_x"), off.ctx.get("setpoint_y")), (1.1, 2.05))
+            rng(0.20)                                                        # off the pad: hold where it lifted
+            self.assertFalse(off._pad_follow())
+            off.ctx.set("current_x", 1.3); rng(0.04)                         # a bounce / dropout doesn't restart it
+            self.assertFalse(off._pad_follow())
+            self.assertEqual(off._carrot, (1.1, 2.05))
+            off._off_pad = False; flight.mavtap.latest.clear()               # no rangefinder: PX4 z clearly up counts
+            off.ctx.set("current_z", -0.6)
+            self.assertFalse(off._pad_follow())
+        finally:
+            flight.mavtap.latest.clear()
+
+    def test_hover_climb_lands_when_tag_never_shows(self):
+        # Nov 23 20:01: slid off tag 0 in the first 0.5 m, climbed to 0.9 m blind, user hit Land
+        off = self.flying()
+        off._hover_running = True
+        off._fixes.clear()
+        off.ctx.set("current_z", -0.5)                             # 0.5 m up: tag may still be out of view
+        self.assertFalse(off._wait_hover(lambda: False, 0.3))      # (deadline, not an abort)
+        self.assertNotIn(("land",), off.dexi.calls)
+        off.ctx.set("current_z", -0.9)
+        with patch.object(flight, "HOVER_TAG_TIMEOUT_S", 0.05):
+            self.assertFalse(off._wait_hover(lambda: False, 2.0))
+        self.assertIn(("land",), off.dexi.calls)
+
     def test_liftoff_flow_reset_reanchors_instead_of_landing(self):
         # Nov 2 hover tests: opt_flow starts fusing after liftoff, EKF resets xy (+ velocity),
         # odometry resets 58 -> 60. Hold the same physical spot, don't land.
@@ -973,6 +1073,14 @@ class ControllerSafety(unittest.TestCase):
         self.assertTrue(off.reset_route())
         self.assertEqual(route.next_id, 0)
 
+    def test_abort_before_telemetry_shows_the_arm_still_disarms(self):
+        # Nov 12 19:01: stream died 0.4 s after the arm command, telemetry still "disarmed" -> stopped, left armed on the pad
+        off = self.make()
+        off._control_running = True
+        off._abort("control stream failed")
+        self.assertFalse(off._control_running)
+        self.assertEqual(off.dexi.calls[-1][0], "disarm")
+
     def test_stop_route_lands_and_stops_stream(self):
         off = self.make(route=RouteProgress())
         feed(off, armed=True, mode=14, landed=False)
@@ -1090,14 +1198,23 @@ class ControllerSafety(unittest.TestCase):
         finally:
             flight.mavtap.latest.clear()
 
-    def test_no_takeoff_while_px4_height_origin_is_off(self):
-        # every Nov 6 flight: the height jump after liftoff ~= -(z at arm). 19:14 sat at +9.57 -> jumped 10.8 m mid-climb
+    def test_takeoff_allowed_while_px4_height_origin_is_off(self):
+        # Dec 4: was refused ("power-cycle"). the liftoff snap (~ -(z at arm)) is a height reset we follow - logged, not refused
         off = self.make()
         off._aiding = "rng_hgt tilt_align"
         feed(off, position=(0.0, 0.0, 9.57))
-        self.assertIn("Power-cycle", off._takeoff_height_error())
-        self.assertIsNone(off._takeoff_height_error(check_z=False))   # tower start: climbs on the rangefinder, offset harmless
+        with self.assertLogs("dexi.route", "INFO") as logs:
+            self.assertIsNone(off._takeoff_height_error())
+        self.assertIn("expect a ~9.6 m PX4 height reset", "\n".join(logs.output))
+
+    def test_no_takeoff_on_a_flat_battery(self):
+        # Nov 13 19:07: took off at 20.4 V (15%), critical by the land, drifted off the tag and flew off in PX4 Land
+        off = self.make()
+        off._aiding = "rng_hgt tilt_align"
         feed(off, position=(0.0, 0.0, 0.05))
+        off.ctx.bus.last["battery_voltage"] = 20.4
+        self.assertIn("battery", off._takeoff_height_error())
+        off.ctx.bus.last["battery_voltage"] = 23.1
         self.assertIsNone(off._takeoff_height_error())
 
     def test_planned_landing_descends_slowly_then_hands_to_px4_land(self):
@@ -1380,6 +1497,22 @@ class ControllerSafety(unittest.TestCase):
         off.on_tags(frame)
         self.assertEqual(off._fixes[0], old)
 
+    def test_native_onboard_tags_fix_like_python_ones(self):
+        # Nov 23: onboard, the Pi's C apriltag node steers. its message has no w/h and x/y corner dicts
+        from flows.april_tag_scanner import from_native
+        off = self.make(ready=False)
+        now = flight.time.monotonic()
+        off._on_odometry(pose(stamp=now - .1, position=(1, 2, -1)))
+        off._on_odometry(pose(stamp=now, position=(3, 2, -1)))
+        corners = tag_frame(0, (0, 0), 1, now - .05)["detections"][0]["corners"]
+        det = {"id": 0, "hamming": 0, "decision_margin": 80, "centre": {"x": 320, "y": 240},
+               "corners": [{"x": x, "y": y} for x, y in corners]}
+        native = from_native({"_sample_time": now - .05, "detections": [dict(det, id=1, hamming=1), det]})
+        self.assertEqual([d["id"] for d in native["detections"]], [0])
+        self.assertEqual(native["_navigation_source"], "native")
+        off.on_tags(native)
+        self.assertAlmostEqual(off._fixes[0][0][0], 2)
+
     def test_malformed_calibration_and_corners_fail_closed(self):
         off = self.make()
         frame = {"w": 640, "h": 480}
@@ -1388,6 +1521,21 @@ class ControllerSafety(unittest.TestCase):
         off._on_camera_info(dict(CAMERA, k=[0] * 9))
         self.assertIsNone(off._camera_info)
         self.assertFalse(off.takeoff())
+
+    def test_hover_tag_box(self):
+        off = self.make()
+        self.assertTrue(off.set_hover_tag("4"))
+        for bad in ("x", None, -1, 7, 587):   # 7+ = on_tags never passes it on
+            self.assertFalse(off.set_hover_tag(bad))
+        off._hover_running = True
+        self.assertFalse(off.set_hover_tag(2))                   # mid-hover would false-trip the slide check
+        self.assertEqual(off.hover_tag, 4)
+        off._fixes[0] = ((9.0, 9.0), (0.5, 0.5), flight.time.monotonic())
+        for n in (1.5,) * 5 + (2.1,) * 3:
+            off._fixes[4] = ((n, 2.5), (0.5, 0.5), flight.time.monotonic())
+            flight.time.sleep(0.002)
+            slid = off._hover_slid()
+        self.assertIn("tag 4 slid 0.60 m", slid)
 
     def test_nonfinite_tuning_and_cancelled_ground_reference(self):
         off = self.make()
@@ -1473,8 +1621,10 @@ class RouteSim:
     SUB_S, TELEMETRY_S, FRAME_S = .01, .02, 1 / 15
     TELEMETRY_DELAY_S, SETPOINT_DELAY_S = .04, .08
 
-    def __init__(self, off, hide=(), camera_delay=.12, lean=math.radians(2), layout=None, climb_slide=0.0, tower=None, tower_slide=False, ground_z=0.0, hole=None, sag=0.0, edge_sink=0.0, noaid=None, vz_lie=0.0, vz_bias=0.0, land_slide=0.0, xy_gain=(2.0, 2.2), sticky=False):
+    def __init__(self, off, hide=(), camera_delay=.12, lean=math.radians(2), layout=None, climb_slide=0.0, tower=None, tower_slide=False, ground_z=0.0, hole=None, sag=0.0, edge_sink=0.0, noaid=None, vz_lie=0.0, vz_bias=0.0, land_slide=0.0, xy_gain=(2.0, 2.2), sticky=False, edge_blend=0, tower_short=0.0):
+        self.edge_blend = edge_blend                       # Nov 12 18:41: this many readings past the edge are part board, part floor
         self.sticky, self.kill_height = sticky, None      # 11-11: PX4 Land never disarmed on the floor (every flight ended on Kill)
+        self.tower_short = tower_short                     # Nov 12 19:46/19:58: PX4 parked 0.25-0.33 m short of the tower-start carrot
         self.xy_gain = xy_gain                             # (position, damping). 11-11 16:25: real PX4 trails its setpoint ~1.5 s -> softer
         self.off, self.camera_delay, self.climb_slide = off, camera_delay, climb_slide
         self.land_slide, self.trace = land_slide, []     # 11-11 15:53: slid off tag 6 on the way down; trace = (t, state, sent z, height)
@@ -1490,6 +1640,7 @@ class RouteSim:
         # in between = fake_hgt. horizontal: fake position ends 0.8 s after arming, flow fuses 0.8 s after lifting, >5.5 s = lost (17:10)
         self.noaid, self.faked, self.want_at, self.lift_at, self.armed_at = noaid, None, None, None, None
         self.low_3s = 99.0
+        self.max_pass_lead = 0.0                           # setpoint ahead of PX4's position during fly-through
         self.vz_bias = vz_bias                             # 18:29: PX4's vz ~0.13 m/s "up" vs real all flight -> holds that far low
         self.vz_lie, self.lie = vz_lie, 0.0              # 17:34: past the edge PX4's vz said "climbing 1.6 m/s too fast" for ~3 s (fades 1.5 s)
         self.hole = hole                                   # (x0, x1, y0, y1) open middle of a stand-in frame: rangefinder sees the floor
@@ -1545,12 +1696,17 @@ class RouteSim:
         accel = [0.0, 0.0, 0.0]
         if self.armed and self.nav == 14:
             target = self.setpoints[0][1:]
-            accel = [self.xy_gain[0] * (target[i] - est[i]) - self.xy_gain[1] * self.vel[i] for i in range(2)]
+            err = [target[i] - est[i] for i in range(2)]
+            short = self.tower_short if str(c.bus.last.get("route_state")).startswith("tower") else 0.0
+            keep = max(0.0, math.hypot(*err) - short) / max(math.hypot(*err), 1e-9)
+            accel = [self.xy_gain[0] * err[i] * keep - self.xy_gain[1] * self.vel[i] for i in range(2)]
             accel.append(min(8.0, 4.0 * (target[2] - est[2]) - 4.0 * (self.vel[2] - self.lie)) + self.sag)     # props can't pull down harder than ~g
             scale = min(1.0, 2.0 / max(math.hypot(*accel[:2]), 1e-9))
             accel[:2] = [a * scale for a in accel[:2]]
         elif self.armed and self.nav == 18:
             accel = [-2.2 * self.vel[0], -2.2 * self.vel[1], 4.0 * (.4 - self.vel[2])]
+        elif self.armed and self.nav == 2:                # RC pilot in Position mode, sticks centred: holds where it is
+            accel = [-2.2 * v for v in self.vel]
         elif self.pos[2] - self.surface() < -.03:
             accel = [0.0, 0.0, 9.0]          # disarmed in the air: fall (should never happen here)
         if self.noaid is not None:
@@ -1597,12 +1753,17 @@ class RouteSim:
         if self.t >= self.next_range:                    # rangefinder via the MAVLink tap, 10 Hz
             self.next_range += .1
             rng = self.surface(seen=True) - self.pos[2]
+            if self.edge_blend and self.step_at is not None:
+                rng, self.edge_blend = rng - self.tower_h * self.edge_blend / 3, self.edge_blend - 1
             flow = type("Flow", (), {"distance": rng if rng > .1 else 0.0, "quality": 100, "integration_time_us": 0})
             self.inbox.append((self.t + .05, lambda f, t=self.t: flight.mavtap.latest.__setitem__("OPTICAL_FLOW_RAD", (t + .05, f)), flow))
         if self.armed and self.nav == 14 and self.step_at is not None and not str(self.off.ctx.bus.last.get("route_state")).startswith(("descend", "land")):
             self.lowest_after_edge = min(self.lowest_after_edge, self.tower_h - self.pos[2])
             if self.t < self.step_at + 3.0:
                 self.low_3s = min(self.low_3s, self.tower_h - self.pos[2])     # over the floor, while PX4's estimate is off
+        c = self.off.ctx
+        if str(c.bus.last.get("route_state")).startswith("pass"):
+            self.max_pass_lead = max(self.max_pass_lead, math.dist((c.get("setpoint_x"), c.get("setpoint_y")), (c.get("current_x"), c.get("current_y"))))
         if self.t >= self.next_frame:
             self.next_frame += self.FRAME_S
             if self.rng.random() > .1:                   # 10% of frames never arrive
@@ -1724,6 +1885,125 @@ class ClosedLoopRoute(unittest.TestCase):
                 self.assertLess(math.dist(sim.pos[:2], sim.tags[6]), .25)
                 self.assertEqual([c[0] for c in sim.off.dexi.calls], ["set_mode", "arm", "land"])
 
+    def test_floor_takeoff_flies_whatever_px4_height_says_on_the_ground(self):
+        # Dec 4: powered on, carried, landed elsewhere - PX4's z on the floor is anything (Nov 23 +1.35/+1.39 refused the hover).
+        # it snaps onto the rangefinder just after liftoff as a height reset: followed, no yank, route + hover fly as from 0
+        for gz, noaid in ((1.35, None), (-1.45, 2.0), (9.57, None), (3.0, 4.0)):
+            with self.subTest(ground_z=gz, noaid=noaid), patch.object(flight, "ROUTE_FROM_TOWER", False), patch.object(flight, "TOWER_H_M", 0.0):
+                sim = self.make_sim(ground_z=gz, noaid=noaid)
+                self.assertTrue(sim.fly())
+                sim.off.stop()
+                self.assertEqual(sim.resets >= 1, True)                               # the snap really happened
+                self.assertEqual(sim.off.flash.colors, [ROUTE_COLOR_BY_ID[i] for i in range(7)], sim.off.ctx.bus.last.get("ro_command"))
+                self.assertLess(math.dist(sim.pos[:2], sim.tags[6]), .25)
+                heights = [h for _, st, _, h in sim.trace if not st.startswith(("descend", "land"))]
+                self.assertLess(max(heights), flight.CLIMB_M + .3)                    # never yanked up by the snap
+                self.assertIsNone(sim.faked)
+        with patch.object(flight, "ROUTE_FROM_TOWER", False), patch.object(flight, "TOWER_H_M", 0.0):    # hover test, tag 0 under it
+            sim = self.make_sim(ground_z=1.39, layout={0: -1.6})
+            with patch.object(flight, "time", sim.clock), patch.object(flight.mavtap, "time", sim.clock):
+                sim.clock.sleep(.2)
+                self.assertTrue(sim.off.takeoff())
+                sim.off._hover_thread.join(60)
+            sim.off.stop()
+            self.assertGreaterEqual(sim.resets, 1)
+            heights = [h for _, st, _, h in sim.trace if st.startswith("hover")]
+            self.assertTrue(heights and max(heights) < flight.CLIMB_M + .3, sim.off.ctx.bus.last.get("ro_command"))
+            self.assertNotIn("SAFETY", "".join(str(v) for v in sim.off.ctx.bus.last.values()))
+
+    def test_pilot_takes_off_then_hands_over_mid_air(self):
+        # Dec 3: takeoff is the flaky part - the pilot flies it off the tower on RC (Position mode), Fly route mid-air
+        # takes over from wherever it hovers: no arm, finds the floor on the rangefinder, flies 0..6, lands on 6
+        cases = {   # name: (tower, start x, height over the floor, PX4 z offset, PX4 already settled on the floor)
+            "just off the edge, PX4 resets onto the floor later": (1.45, 0.7, 1.3, 0.0, False, False),
+            "just off the edge, PX4 eases onto the floor": (1.45, 0.7, 1.3, 0.0, False, True),
+            "over tag 0, low": (1.45, 1.6, 0.5, 0.0, True, False),
+            "over tag 0, high": (1.45, 1.6, 2.6, 0.0, True, False),
+            "floor practice, PX4 z drifted": (0.0, 1.0, 1.2, 0.6, True, False),
+            "nose 12 deg off the tag line": (1.45, 1.6, 1.0, 0.0, True, False, dict(lean=math.radians(12)), [0.0, 0.0, 0.0]),
+            "still flying forward, sluggish PX4 holding low": (1.45, 0.9, 1.0, 0.0, False, False, dict(xy_gain=(.5, .9), camera_delay=.4, vz_bias=.15), [.5, .1, .2]),
+        }
+        for name, (tower, x, height, z_off, settled, slide, *more) in cases.items():
+            knobs, vel = more or ({}, [0.0, 0.0, 0.0])
+            with self.subTest(name), patch.object(flight, "TOWER_H_M", tower), patch.object(flight, "ROUTE_FROM_TOWER", tower > 0):
+                sim = self.make_sim(tower=(tower, 0.4) if tower else None, tower_slide=slide, **knobs)
+                sim.armed, sim.armed_at, sim.nav = True, sim.t, 2
+                sim.pos, sim.vel = [x, 0.0, tower - height], vel     # past the edge: over the helipad its top reads as the floor
+                sim.z_offset = z_off - (tower if settled else 0.0)
+                if settled and tower:
+                    sim.step_at = sim.t - 10.0
+                elif tower:                              # pilot just crossed the edge: PX4 dead-reckons, swallows the step mid-handover
+                    sim.step_at, sim.off._aiding = sim.t + 1.5, "opt_flow tilt_align inertial_dead_reckoning"
+                self.assertTrue(sim.fly())
+                sim.off.stop()                           # its workers would run on the next case's fake clock
+                self.assertEqual([c[0] for c in sim.off.dexi.calls], ["set_mode", "land"])     # never re-arms a flying drone
+                self.assertEqual(sim.off.flash.colors, [ROUTE_COLOR_BY_ID[i] for i in range(7)], sim.off.ctx.bus.last.get("ro_command"))
+                self.assertLess(math.dist(sim.pos[:2], sim.tags[6]), .25)
+                self.assertFalse(sim.armed)
+                self.assertEqual(sim.z_offset, z_off - tower, name)   # PX4 did swallow the step (tower starts)
+                route = [(t, h) for t, s, _, h in sim.trace if s.startswith(("pass", "seek", "center"))]
+                self.assertLess(max(abs(h - flight.CLIMB_M) for t, h in route if t > route[0][0] + 2.0), .25, name)  # route at hover height
+                flying = [h for _, s, _, h in sim.trace if not s.startswith(("descend", "land"))]
+                self.assertGreater(min(flying), min(height, 1.2) - .25, name)                # never dropped toward the floor
+        # too high for the rangefinder band: refused BEFORE any mode switch, dashboard says why
+        sim = self.make_sim()
+        sim.armed, sim.armed_at, sim.nav, sim.pos = True, sim.t, 2, [1.0, 0.0, -3.1]
+        self.assertTrue(sim.fly(real_timeout=3))
+        sim.off.stop()
+        self.assertEqual(sim.off.dexi.calls, [])                                  # pilot keeps it, nothing sent
+        self.assertIn("route refused: 3.1", sim.off.ctx.bus.last.get("ro_command"))
+        self.assertIn("mid-air start NOT ready: 3.1", sim.off.ctx.bus.last.get("ro_start"))
+        # pilot changes their mind mid-handover: flight-mode switch back to Position (COM_RC_OVERRIDE 1 = sticks alone don't)
+        sim = self.make_sim()
+        sim.armed, sim.armed_at, sim.nav, sim.pos = True, sim.t, 2, [1.0, 0.0, -1.0]
+        with patch.object(flight, "time", sim.clock), patch.object(flight.mavtap, "time", sim.clock):
+            sim.clock.sleep(.3)
+            sim.off.ctx.set("camera_at", sim.clock.monotonic())
+            sim.clock.sleep(.1)
+        self.assertIn("mid-air start READY (position, 1.0", sim.off.ctx.bus.last.get("ro_start"))
+        step, flip_at = sim.clock.step, sim.t + 2.0
+        sim.clock.step = lambda dt: (setattr(sim, "nav", 2) if sim.clock.now > flip_at and sim.nav == 14 and not setattr(sim, "flipped", 1) else None, step(dt))
+        self.assertTrue(sim.fly(real_timeout=3))
+        sim.off.stop()
+        self.assertEqual([c[0] for c in sim.off.dexi.calls], ["set_mode"])      # no Land, no re-take of offboard
+        self.assertTrue(getattr(sim, "flipped", 0) and sim.armed and sim.nav == 2)
+        self.assertFalse(sim.off.ctx.get("route_running"))
+        self.assertIn("pilot/PX4 left offboard", sim.off.ctx.bus.last.get("ro_command"))
+
+    def test_tower_edge_seen_when_the_rangefinder_steps_off_it_in_two_readings(self):
+        # Nov 12 18:41, slider 1.4: 0.87 -> 1.40 -> 2.08, no single step past 0.7 -> never "off the tower", sank to 0.9 m over the floor
+        with patch.object(flight, "TOWER_H_M", 1.45), patch.object(flight, "ROUTE_FROM_TOWER", True):
+            sim = self.make_sim(tower=(1.45, 0.4), edge_blend=2)
+            self.assertTrue(sim.fly())
+        self.assertEqual(sim.edge_blend, 0)
+        self.assertGreater(sim.lowest_after_edge, 1.2)
+        self.assertLess(math.dist(sim.pos[:2], sim.tags[6]), .25)
+
+    def test_tower_edge_clears_when_px4_parks_short_of_the_carrot(self):
+        # Nov 12 19:46/19:58: carrot parked on 'past', PX4 stopped 0.25-0.33 m short of it -> never 'cleared', hovered at 2-2.9 m till Land
+        with patch.object(flight, "TOWER_H_M", 1.45), patch.object(flight, "ROUTE_FROM_TOWER", True), patch.object(flight, "ROUTE_TAGS", [0]):
+            sim = self.make_sim(tower=(1.45, 0.4), tower_short=.3)
+            self.assertTrue(sim.fly())
+        self.assertEqual(sim.off.flash.colors, [ROUTE_COLOR_BY_ID[0]], {k: sim.off.ctx.bus.last.get(k) for k in ("ro_command", "route_state", "ro_status")})
+        self.assertGreater(sim.lowest_after_edge, 1.2)
+        self.assertGreater(sim.edge_clearance, 0.25)
+
+    def test_tower_creep_carrot_never_outruns_px4(self):
+        # Nov 13 19:12: the creep carrot ran 0.72 m ahead of a PX4 position that didn't move -> PX4 asked 0.69 m/s it never
+        # saw (flow blind at 2+ m), the drone sped off unseen and Land braked it into the beams
+        for short in (0.0, 0.3, 5.0):                                     # PX4 follows / parks short / never follows
+            with self.subTest(short=short), patch.multiple(flight, TOWER_H_M=1.20, ROUTE_FROM_TOWER=True, ROUTE_TAGS=[0]):
+                sim = self.make_sim(tower=(1.20, 0.4), tower_short=short)
+                leads, step = [], sim.clock.step
+                def watch(seconds):
+                    step(seconds)
+                    c = sim.off.ctx
+                    if str(c.bus.last.get("route_state")).startswith("tower"):
+                        leads.append(math.hypot(c.get("setpoint_x") - c.get("current_x"), c.get("setpoint_y") - c.get("current_y")))
+                sim.clock.step = watch
+                sim.fly()
+                self.assertLess(max(leads), flight.TOWER_LEASH_M + 0.05)
+
     def test_tower_start_ignores_px4_height_offset_on_the_pad(self):
         # Nov 9: "PX4's height is +1.68 m sitting on the ground" refused the tower route; 16:08 sat at +1.32 and snapped
         # onto the rangefinder 0.2 m up; Nov 6 19:14 (+9.57) snapped 10.8 m. none of them may pull it down
@@ -1771,7 +2051,7 @@ class ClosedLoopRoute(unittest.TestCase):
             self.assertTrue(sim.fly())
         self.assertLessEqual(max(leads), flight.TOWER_STEP_MAX_M + 0.1)    # + a tick of PX4 motion
         self.assertGreater(sim.low_3s, 1.0)                    # still clear of the 1.2 m stand-in
-        self.assertEqual(sim.off.flash.colors, [ROUTE_COLOR_BY_ID[0]])
+        self.assertEqual(sim.off.flash.colors, [ROUTE_COLOR_BY_ID[0]], {k: sim.off.ctx.bus.last.get(k) for k in ("ro_command", "route_state", "ro_status")})
 
     def test_camera_frames_from_another_tab_reach_the_route(self):
         # Nov 9 18:25: telemetry_ui set camera_at in its OWN ctx - Run route said "inf s" with a live feed
@@ -1832,7 +2112,7 @@ class ClosedLoopRoute(unittest.TestCase):
             with self.assertLogs("dexi.route", "INFO") as logs:
                 self.assertTrue(sim.fly())
         self.assertEqual(sim.off.flash.colors, [ROUTE_COLOR_BY_ID[0]], "\n".join(logs.output[-25:]))
-        self.assertEqual(sim.off.flash.colors, [ROUTE_COLOR_BY_ID[0]])
+        self.assertEqual(sim.off.flash.colors, [ROUTE_COLOR_BY_ID[0]], {k: sim.off.ctx.bus.last.get(k) for k in ("ro_command", "route_state", "ro_status")})
         self.assertFalse(sim.armed)
         self.assertLess(math.dist(sim.pos[:2], sim.tags[0]), .25)
 
@@ -1877,11 +2157,20 @@ class ClosedLoopRoute(unittest.TestCase):
 
     def test_past_the_edge_the_climb_push_is_not_eased(self):
         # 11-11 16:16: push eased past the edge too (0.17 m, not 0.5) while PX4 read the step as a climb -> dipped 2.11 -> 1.33 m
-        with patch.object(flight, "TOWER_H_M", 1.2), patch.object(flight, "ROUTE_FROM_TOWER", True):
+        with patch.object(flight, "TOWER_H_M", 1.2), patch.object(flight, "ROUTE_FROM_TOWER", True), patch.object(flight, "CLIMB_M", 2.0):  # 1.82 = a 2 m route
             sim = self.make_sim(tower=(1.2, 0.4), vz_lie=1.2)
             self.assertTrue(sim.fly())
-        self.assertGreater(sim.lowest_after_edge, 1.82)       # eased there: 1.78
+        self.assertGreater(sim.lowest_after_edge, 1.80)       # eased there: 1.78. Dec 1: 1.82 was inside the sim's own noise
+                                                              # (2-4 mm start shift alone = 1.82-1.86), pad-follow landed 1.817
         self.assertEqual(sim.off.flash.colors[-1], ROUTE_COLOR_BY_ID[6])
+
+    def test_pass_carrot_waits_for_a_slow_px4(self):
+        # Nov 12 19:14/19:36: pass carrot = max(carrot, drone) + lookahead marched on at SPEED_MS while PX4 lagged
+        with patch.object(flight, "ROUTE_TAGS", [4, 5, 6]):
+            sim = self.make_sim(xy_gain=(.5, .9), layout={4: 0.0, 5: 1.5, 6: 3.0})
+            self.assertTrue(sim.fly())
+        self.assertEqual(sim.off.flash.colors[-1], ROUTE_COLOR_BY_ID[6])
+        self.assertLess(sim.max_pass_lead, flight.PASS_LOOKAHEAD_M + .05)
 
     def test_landing_steer_does_not_swing_on_a_slow_px4(self):
         # 11-11 16:25: PX4 ~1.5 s behind its setpoint, camera 0.4 s late - the landing lean (tau 1 s) overshot every swing
@@ -2440,13 +2729,14 @@ off.set_climb(9)
 assert off.climb_m == offboard_mod.CLIMB_RANGE_M[1]      # ceiling guard holds
 off.set_tuning({"key": "cam_rotation", "value": 107})
 assert offboard_mod.CAM_ROT_DEG == 90
+speed0 = offboard_mod.SPEED_MS
 off.set_tuning({"key": "route_speed", "value": 9})
 assert offboard_mod.SPEED_MS == 1.0
 feed(off, armed=True)                                    # camera flips mid-air would invert the hold
 off.set_tuning({"key": "cam_rotation", "value": 270})
 assert offboard_mod.CAM_ROT_DEG == 90 and "refused" in off.ctx.bus.last["ro_command"]
 offboard_mod.CAM_ROT_DEG = 0
-offboard_mod.SPEED_MS = 0.4
+offboard_mod.SPEED_MS = speed0
 
 # Flight recorder: one folder per flight with ticks, tag sightings, the backend
 # log and an annotated video; it keeps rolling after the stream stops until disarm.
@@ -2507,6 +2797,23 @@ assert rec.dir is not None and rec._stop_at is None, "manual recording took the 
 rec.toggle()
 time.sleep(0.2)
 assert rec.dir is None and _bus.last["rec_status"].startswith("saved "), "Record button didn't stop it"
+rec.stop()
+# Dec 3 pilot takeoff + mid-air Fly route: the RC arm opens it, the stream stopping (pilot takes back) doesn't close it, disarm does
+rec = Recorder(_bus, root=tempfile.mkdtemp())
+rec.start()
+for _v in (True, True):
+    _bus.emit("ro_armed", _v)
+time.sleep(0.2)
+assert rec.dir is not None, "pilot arm didn't start a recording"
+_pilot = rec.dir
+_bus.emit("ro_control", "streaming"); _bus.emit("ro_armed", True); _bus.emit("ro_control", "stopped")
+time.sleep(0.3)
+assert rec.dir == _pilot and rec._stop_at is None, "stream stop closed a recording while still armed"
+rec.toggle(); time.sleep(0.2); _bus.emit("ro_armed", True); time.sleep(0.2)
+assert rec.dir is None, "Record didn't stop it mid-air, or the next armed message reopened it"
+_bus.emit("ro_armed", False); _bus.emit("ro_armed", True); time.sleep(0.2)
+_bus.emit("ro_armed", False); time.sleep(0.5); _bus.emit("ro_armed", False); time.sleep(0.2)
+assert rec.dir is None and len(list(Path(rec.root).iterdir())) == 2, "re-arm should record once, disarm close it"
 rec.stop()
 # end of a recording: PX4's .ulg named in events.txt goes into the same folder (get_ulogs.pull, MAVLink FTP)
 _pulled, _fake = [], type(sys)("get_ulogs")

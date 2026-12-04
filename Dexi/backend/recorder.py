@@ -12,9 +12,9 @@ flight_logs/YYYYMMDD-HHMMSS/
   *.ulg       PX4's own log of the flight, pulled off its SD card over MAVLink FTP
               once the recording closes (get_ulogs.pull) - needs DEXI Wi-Fi
 
-Starts with the setpoint stream (Prepare / Arm / Hover test / Fly) and keeps
-rolling TAIL_S after it stops - or DISARM_TAIL_S after disarm - so the landing
-is on tape. The Record button (rec_toggle) opens one by hand that stays open
+Starts with the setpoint stream (Prepare / Arm / Hover test / Fly) or with arming
+(the RC too: a pilot takeoff before a mid-air Fly route), keeps rolling while armed,
+TAIL_S after the stream stops on the ground and DISARM_TAIL_S after disarm. The Record button (rec_toggle) opens one by hand that stays open
 until pressed again, and also stops an automatic one early. It only listens to the bus, and all file work runs on its own
 thread so the vision worker never waits on the video encoder.
 """
@@ -28,6 +28,7 @@ import time
 from collections import deque
 from pathlib import Path
 
+from config import ONBOARD
 from logsetup import get_logger
 
 try:
@@ -43,6 +44,7 @@ FLIGHT_LOG_DIR = Path(__file__).resolve().parent / "flight_logs"
 VIDEO_FPS = 10.0              # camera runs ~10 fps; a stalled feed repeats its last frame so video time = wall time
 TAIL_S = 20.0                 # keep recording this long after the stream stops (the descent)
 DISARM_TAIL_S = 2.0           # ...but stop this soon after PX4 says disarmed
+VIDEO_WIDTH = 640 if ONBOARD else 0   # Nov 23: software mp4 encode on the CM4 shares the CPU with the flight loop. 0 = camera size
 PREROLL_S = 60.0              # log lines from before the stream started that go in events.txt too (button, arm tries)
 LIVE_LOG_SKIP = ("vision performance",)   # already on the camera header; would bury the live log
 # -----------------------------------------
@@ -98,6 +100,7 @@ class Recorder:
         self.root = Path(root or FLIGHT_LOG_DIR)
         self.dir = None                 # open session folder, None = idle
         self._manual = False            # opened by the Record button: ignores the stream-stop tail
+        self._streaming = self._armed = False   # setpoint stream running / PX4 armed (by us or the RC)
         self._q = queue.Queue(maxsize=500)
         self._thread = None
         self._log = LogTap(bus)
@@ -147,15 +150,21 @@ class Recorder:
                 return self._close()
             self._open()
             self._manual = True
+        # flying = our stream OR armed: Dec 3 pilot takes off on RC, Fly route mid-air - the takeoff and handover go on tape too
+        started = False
         if topic == "ro_control":
-            if value == "streaming":
-                self._stop_at = None
-                if self.dir is None:
-                    self._open()
-            elif self.dir is not None and self._stop_at is None and not self._manual:
+            started, self._streaming = value == "streaming" and not self._streaming, value == "streaming"
+            if not self._streaming and self.dir is not None and self._stop_at is None and not self._manual and not self._armed:
                 self._stop_at = now + TAIL_S
-        elif topic == "ro_armed" and value is False and self.dir is not None and self._stop_at is not None:
-            self._stop_at = min(self._stop_at, now + DISARM_TAIL_S)
+        elif topic == "ro_armed":            # emitted on every mode message: act on the change only (Record can stop one mid-air)
+            was, self._armed = self._armed, value is True
+            started = self._armed and not was
+            if was and not self._armed and self.dir is not None and not self._manual and not self._streaming:
+                self._stop_at = min(self._stop_at or now + DISARM_TAIL_S, now + DISARM_TAIL_S)
+        if started:
+            self._stop_at = None
+            if self.dir is None:
+                self._open()
         if self.dir is None:
             return
         if self._stop_at is not None and now >= self._stop_at:
@@ -222,6 +231,8 @@ class Recorder:
         img = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR)
         if img is None:
             return
+        if VIDEO_WIDTH and img.shape[1] > VIDEO_WIDTH:
+            img = cv2.resize(img, (VIDEO_WIDTH, img.shape[0] * VIDEO_WIDTH // img.shape[1]), interpolation=cv2.INTER_AREA)
         if self._video is None:
             self._size = img.shape[1::-1]
         if img.shape[1::-1] != self._size:
@@ -296,6 +307,8 @@ class Recorder:
 
 ULOG_LINE = re.compile(r"\[logger\] (/fs/microsd/\S+\.ulg)")
 ULOG_WAIT_S = 2.0               # PX4 closes the file on disarm; the recording already ran DISARM_TAIL_S past that
+ULOG_TRIES = 4                  # Nov 12 every pull failed once and gave up: still ARMED (18:34), Errno 49/51 Wi-Fi blips (19:01, 19:14)
+ULOG_RETRY_S = 10.0             # between tries
 
 
 def pull_ulogs(folder):
@@ -311,10 +324,17 @@ def pull_ulogs(folder):
     if not paths and not window:
         return
     time.sleep(ULOG_WAIT_S)
-    try:
-        import get_ulogs                  # Dexi/ - main.py puts it on sys.path
-        got = get_ulogs.pull(paths, folder, say=log.info, window=window)
-        if len(got) < len(paths):
-            log.warning(f"PX4 logs: got {len(got)}/{len(paths)} for {folder.name} - by hand: cd Dexi && python3 get_ulogs.py <name>")
-    except Exception as exc:              # no Wi-Fi to the drone, pymavlink missing... the flight's other files are fine
-        log.warning(f"PX4 log pull for {folder.name} failed: {type(exc).__name__}: {exc} - by hand: cd Dexi && python3 get_ulogs.py <name>")
+    for attempt in range(1, ULOG_TRIES + 1):
+        try:
+            import get_ulogs              # Dexi/ - main.py puts it on sys.path
+            got = get_ulogs.pull(paths, folder, say=log.info, window=window)
+            if len(got) < len(paths):
+                log.warning(f"PX4 logs: got {len(got)}/{len(paths)} for {folder.name} - by hand: cd Dexi && python3 get_ulogs.py <name>")
+            return
+        except Exception as exc:          # no Wi-Fi to the drone, still armed, pymavlink missing... the flight's other files are fine
+            last = attempt == ULOG_TRIES
+            log.warning(f"PX4 log pull for {folder.name} try {attempt}/{ULOG_TRIES} failed: {type(exc).__name__}: {exc}"
+                        + (" - next flight's pull picks it up (or by hand: cd Dexi && python3 get_ulogs.py --list)" if last else f" - again in {ULOG_RETRY_S:.0f} s"))
+            if last or isinstance(exc, ImportError):
+                return
+            time.sleep(ULOG_RETRY_S)
