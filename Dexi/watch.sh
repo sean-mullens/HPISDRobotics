@@ -17,12 +17,22 @@ if lsof -nP -iTCP:"$PORT" -sTCP:LISTEN >/dev/null 2>&1; then
     exit 1
 fi
 
+# Dec 4: a passphrase key can't answer BatchMode - load any passphrase the keychain already has into the agent
+ssh-add --apple-load-keychain 2>/dev/null
+
 # Nov 23: no key on the Pi = BatchMode "Permission denied" forever. install the one ~/.ssh/config picks, password once
 if ! ssh $SSH_OPTS -o ControlPath=none "$PI_SSH" true 2>/dev/null; then
     nc -z -G 3 "${PI_SSH#*@}" 22 2>/dev/null || { echo "can't reach the drone - join DEXI Wi-Fi first"; exit 1; }
-    KEY=$(ssh -G "${PI_SSH#*@}" | awk '/^identityfile/{print $2; exit}'); KEY="${KEY/#\~/$HOME}"
+    # Dec 4: other laptops have no ~/.ssh/config entry - first key that exists, or make one
+    KEY=""
+    for k in $(ssh -G "${PI_SSH#*@}" 2>/dev/null | awk '/^identityfile/{print $2}'); do
+        k="${k/#\~/$HOME}"; [ -f "$k.pub" ] && { KEY="$k"; break; }
+    done
+    [ -n "$KEY" ] || { KEY="$HOME/.ssh/id_ed25519"; mkdir -p -m 700 "$HOME/.ssh"; ssh-keygen -q -t ed25519 -N "" -f "$KEY" </dev/null || exit 1; }
     echo "the Pi doesn't know this laptop's key yet - type the Pi password ONCE:"
     ssh-copy-id -i "$KEY.pub" "$PI_SSH" >/dev/null || exit 1
+    # Dec 4 (Sam's laptop): key had a passphrase - ask it once, keychain remembers it from then on
+    ssh-add --apple-use-keychain "$KEY" 2>/dev/null
 fi
 
 # Dec 1: dashboard never came up and Claude can't reach the Pi (user flips Wi-Fi to prompt) -> the Pi's side lands in a local file
